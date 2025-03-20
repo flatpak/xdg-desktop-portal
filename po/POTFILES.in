@@ -8,5 +8,6 @@ desktop-portal/dynamic-launcher.c
 desktop-portal/location.c
 desktop-portal/screenshot.c
 desktop-portal/settings.c
+desktop-portal/speech.c
 desktop-portal/usb.c
 desktop-portal/wallpaper.c
