@@ -808,7 +808,7 @@ enable_autostart_sync (XdpAppInfo          *app_info,
   g_autofree char *path = NULL;
   g_autoptr(GKeyFile) keyfile = NULL;
   const char *appid = xdp_app_info_get_id (app_info);
-  GAppInfo *info = xdp_app_info_get_gappinfo (app_info);
+  GDesktopAppInfo *info = xdp_app_info_get_gappinfo (app_info);
 
   if (g_strcmp0 (appid, "") == 0)
     {
@@ -849,7 +849,7 @@ enable_autostart_sync (XdpAppInfo          *app_info,
   g_key_file_set_string (keyfile,
                          G_KEY_FILE_DESKTOP_GROUP,
                          G_KEY_FILE_DESKTOP_KEY_NAME,
-                         info ? g_app_info_get_name (info) : appid);
+                         info ? g_app_info_get_name (G_APP_INFO (info)) : appid);
   g_key_file_set_string (keyfile,
                          G_KEY_FILE_DESKTOP_GROUP,
                          "X-XDP-Autostart",
@@ -933,18 +933,18 @@ handle_request_background_in_thread_func (GTask *task,
       guint32 response = 2;
       g_autoptr(GVariant) results = NULL;
       g_autoptr(GError) error = NULL;
-      GAppInfo *info = NULL;
+      GDesktopAppInfo *info = NULL;
 
       info = xdp_app_info_get_gappinfo (request->app_info);
-      app_id = info ? xdp_get_app_id_from_desktop_id (g_app_info_get_id (info)) : g_strdup (id);
+      app_id = info ? xdp_get_app_id_from_desktop_id (g_app_info_get_id (G_APP_INFO (info))) : g_strdup (id);
 
-      title = g_strdup_printf (_("Allow %s to Run in the Background?"), info ? g_app_info_get_display_name (info) : id);
+      title = g_strdup_printf (_("Allow %s to Run in the Background?"), info ? g_app_info_get_display_name (G_APP_INFO (info)) : id);
       if (reason)
         subtitle = g_strdup (reason);
       else if (autostart_requested)
-        subtitle = g_strdup_printf (_("%s wants to be started automatically and run in the background"), info ? g_app_info_get_display_name (info) : id);
+        subtitle = g_strdup_printf (_("%s wants to be started automatically and run in the background"), info ? g_app_info_get_display_name (G_APP_INFO (info)) : id);
       else
-        subtitle = g_strdup_printf (_("%s wants to run in the background"), info ? g_app_info_get_display_name (info) : id);
+        subtitle = g_strdup_printf (_("%s wants to run in the background"), info ? g_app_info_get_display_name (G_APP_INFO (info)) : id);
       body = g_strdup (_("The ‘run in background’ permission can be changed at any time from the app settings"));
 
       g_debug ("Calling backend for background access for: %s", id);
