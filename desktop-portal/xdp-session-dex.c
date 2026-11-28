@@ -515,7 +515,7 @@ typedef struct _XdpSessionDexStore
   GObject parent_instance;
 
   size_t session_offset;
-  GHashTable *sessions; /* char *session_handle -> XdpSessionDex *session */
+  GHashTable *sessions; /* char *session_handle -> GObject *session_wrapper */
 } XdpSessionDexStore;
 
 G_DEFINE_FINAL_TYPE (XdpSessionDexStore,
@@ -539,8 +539,9 @@ xdp_session_dex_store_take_session (XdpSessionDexStore *store,
   g_autoptr(GObject) owned_wrapper = G_OBJECT (session_wrapper);
   XdpSessionDex *session;
 
-  session = XDP_SESSION_DEX (G_STRUCT_MEMBER_P (owned_wrapper,
-                                                store->session_offset));
+  session = store->session_offset == 0
+              ? XDP_SESSION_DEX (owned_wrapper)
+              : G_STRUCT_MEMBER (XdpSessionDex *, owned_wrapper, store->session_offset);
 
   if (!session || xdp_session_dex_is_closed (session))
     return;
@@ -567,8 +568,9 @@ xdp_session_dex_store_lookup_session (XdpSessionDexStore *store,
   if (!session_wrapper)
     return NULL;
 
-  session = XDP_SESSION_DEX (G_STRUCT_MEMBER_P (session_wrapper,
-                                                store->session_offset));
+  session = store->session_offset == 0
+              ? XDP_SESSION_DEX (session_wrapper)
+              : G_STRUCT_MEMBER (XdpSessionDex *, session_wrapper, store->session_offset);
 
   if (app_info && xdp_session_dex_get_app_info (session) != app_info)
     return NULL;

@@ -12,6 +12,14 @@
 #include "xdp-impl-dbus.h"
 #include "xdp-utils.h"
 
+enum
+{
+  REQUEST_CLOSED,
+  N_SIGNALS,
+};
+
+static guint signals[N_SIGNALS] = { 0 };
+
 typedef struct _XdpRequestDex
 {
   XdpDbusRequestSkeleton parent_instance;
@@ -109,7 +117,9 @@ xdp_request_dex_on_signal_response (XdpDbusRequest *object,
 void
 xdp_request_dex_close (XdpRequestDex *request)
 {
-  if (request->exported)
+  gboolean was_exported = request->exported;
+
+  if (was_exported)
     {
       request->exported = FALSE;
       g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (request));
@@ -117,6 +127,9 @@ xdp_request_dex_close (XdpRequestDex *request)
 
   if (!dex_future_is_resolved (DEX_FUTURE (request->close_promise)))
     dex_promise_resolve_boolean (request->close_promise, TRUE);
+
+  if (was_exported)
+    g_signal_emit (request, signals[REQUEST_CLOSED], 0);
 }
 
 static gboolean
@@ -174,6 +187,13 @@ xdp_request_dex_class_init (XdpRequestDexClass *klass)
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
   object_class->dispose = xdp_request_dex_dispose;
+
+  signals[REQUEST_CLOSED] =
+    g_signal_new ("request-closed",
+                  G_TYPE_FROM_CLASS (object_class),
+                  G_SIGNAL_RUN_LAST,
+                  0, NULL, NULL, NULL,
+                  G_TYPE_NONE, 0);
 }
 
 static gboolean
