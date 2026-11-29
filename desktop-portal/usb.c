@@ -669,6 +669,19 @@ gudev_client_uevent_cb (GUdevClient *client,
 
       g_assert (syspath != NULL);
       id = g_strdup (g_hash_table_lookup (self->syspaths_to_ids, syspath));
+
+      /* A device that was not suitable when it was added (for example, not yet a
+       * usb_device) can become suitable in a later change event. Nobody has seen
+       * it yet, so it is added now. */
+      if (id == NULL && !removing)
+        {
+          id = register_with_unique_usb_id (self, device);
+          action = "add";
+        }
+      else if (id == NULL)
+        {
+          return;
+        }
     }
 
   g_assert (id != NULL);
