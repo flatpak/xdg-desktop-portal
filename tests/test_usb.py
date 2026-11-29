@@ -68,7 +68,14 @@ class TestUsb:
     _num_devices = 0
 
     def generate_device(
-        self, testbed, vendor, vendor_name, product, product_name, serial
+        self,
+        testbed,
+        vendor,
+        vendor_name,
+        product,
+        product_name,
+        serial,
+        devtype="usb_device",
     ):
         n = self._num_devices
         self._num_devices += 1
@@ -78,7 +85,7 @@ N: bus/usb/001/{n:03d}
 E: BUSNUM=001
 E: DEVNUM={n:03d}
 E: DEVNAME=/dev/bus/usb/001/{n:03d}
-E: DEVTYPE=usb_device
+E: DEVTYPE={devtype}
 E: DRIVER=usb
 E: ID_BUS=usb
 E: ID_MODEL={product_name}
@@ -300,6 +307,53 @@ A: idVendor={vendor}
             xdp.wait_for(lambda: device_events_signal_count == 2)
             assert devices_received == 1
             assert devices_removed == 1
+
+    @pytest.mark.parametrize("usb_queries", ["vnd:04a9", None])
+    def test_device_change_to_suitable(
+        self, portals, dbus_con, xdp_app_info, usb_queries, umockdev
+    ):
+        # A device that was not a usb_device when it was added, and becomes one in
+        # a change uevent, used to abort the portal on an assertion (#2197).
+        usb_intf = xdp.get_portal_iface(dbus_con, "Usb")
+
+        session = xdp.Session(
+            dbus_con,
+            usb_intf.CreateSession({"session_handle_token": "session_token0"}),
+        )
+
+        actions = []
+
+        def cb_device_events(session_handle, events):
+            assert session.handle == session_handle
+            for action, _, _ in events:
+                actions.append(action)
+
+        usb_intf.connect_to_signal("DeviceEvents", cb_device_events)
+
+        dev_path = self.generate_device(
+            umockdev,
+            "04a9",
+            "Canon_Inc.",
+            "31c0",
+            "Canon_Digital_Camera",
+            "C767F1C714174C309255F70E4A7B2EE2",
+            devtype="usb_interface",
+        )
+        xdp.wait(300)
+        assert actions == []
+
+        umockdev.set_property(dev_path, "DEVTYPE", "usb_device")
+        umockdev.uevent(dev_path, "change")
+
+        if usb_queries is None and not isinstance(xdp_app_info, xdp.AppInfoHost):
+            xdp.wait(300)
+            assert actions == []
+        else:
+            # apps never saw the device, so it arrives as an add
+            xdp.wait_for(lambda: actions == ["add"])
+
+        # and the portal is still running
+        assert usb_intf.CreateSession({"session_handle_token": "session_token1"})
 
     @pytest.mark.parametrize("usb_queries", ["vnd:04a9;vnd:04aa"])
     @pytest.mark.parametrize(
