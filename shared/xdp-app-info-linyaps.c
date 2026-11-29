@@ -9,10 +9,6 @@
 #include <errno.h>
 #include <fcntl.h>
 
-#if HAVE_SYS_VFS_H
-#include <sys/vfs.h>
-#endif
-
 #include "xdp-entitlements-private.h"
 
 #define LINYAPS_ENGINE_ID "cn.org.linyaps"
@@ -110,17 +106,15 @@ open_linyaps_info (int      pid,
   root_fd = openat (AT_FDCWD, root_path, O_RDONLY | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC | O_NOCTTY);
   if (root_fd == -1)
     {
-      if (errno == EACCES)
+      /* The caller's root directory may be unreadable due to sandbox or
+       * kernel restrictions even for a regular host application. Treat it
+       * like a missing Linyaps marker and continue app detection. */
+      if (errno == EACCES || errno == EPERM)
         {
-          struct statfs buf;
-          if (statfs (root_path, &buf) == 0 &&
-              buf.f_type == 0x65735546) /* FUSE_SUPER_MAGIC */
-          {
-            g_set_error (error, XDP_APP_INFO_ERROR,
-                         XDP_APP_INFO_ERROR_WRONG_APP_KIND,
-                         "Not a linyaps (fuse rootfs)");
-            return -1;
-          }
+          g_set_error (error, XDP_APP_INFO_ERROR,
+                       XDP_APP_INFO_ERROR_WRONG_APP_KIND,
+                       "Not a linyaps (root directory not readable)");
+          return -1;
         }
 
       g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Unable to open %s",
