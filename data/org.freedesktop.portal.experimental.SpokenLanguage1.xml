@@ -6,8 +6,12 @@
 
 <node name="/" xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
   <!--
-      org.freedesktop.portal.SpokenLanguage:
+      org.freedesktop.portal.experimental.SpokenLanguage1:
       @short_description: Portal for local spoken-language tasks
+
+      **Interface**: ``org.freedesktop.portal.experimental.SpokenLanguage1``
+
+      **Version**: Experimental 🧪
 
       Supported use-cases are ``speech.transcribe`` for verbatim source-language
       transcription, ``speech.translate`` for speech-to-English translation, and
@@ -30,18 +34,19 @@
       sent only to the caller that owns the request and are correlated by
       ``request_handle``.
 
-      This documentation describes version 1 of this interface.
+      To enable this :doc:`experimental portal <experimental-portals>`, include
+      ``SpokenLanguage1`` in ``XDG_DESKTOP_PORTAL_ENABLE_EXPERIMENTAL``.
 
       Entitlements
       ~~~~~~~~~~~~
 
-      ``org.freedesktop.portal.SpokenLanguage`` · version 1
+      ``org.freedesktop.portal.experimental.SpokenLanguage1`` · version 1
         Gates general access to the SpokenLanguage portal.
 
       See :doc:`entitlements` for general information about the
       entitlement system.
   -->
-  <interface name="org.freedesktop.portal.SpokenLanguage">
+  <interface name="org.freedesktop.portal.experimental.SpokenLanguage1">
     <!--
         GetUseCaseAvailability:
         @use_case: ``speech.transcribe``, ``speech.translate``, or ``speech.synthesize``

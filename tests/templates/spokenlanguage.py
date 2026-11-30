@@ -15,7 +15,7 @@ from tests.templates.xdp_utils import ImplRequest, ImplSession, Response, init_l
 BUS_NAME = "org.freedesktop.impl.portal.Test"
 MAIN_OBJ = "/org/freedesktop/portal/desktop"
 SYSTEM_BUS = False
-MAIN_IFACE = "org.freedesktop.impl.portal.SpokenLanguage"
+MAIN_IFACE = "org.freedesktop.impl.portal.experimental.SpokenLanguage1"
 VERSION = 1
 
 

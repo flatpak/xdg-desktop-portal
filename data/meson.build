@@ -37,7 +37,6 @@ portal_sources = files(
   'org.freedesktop.portal.Secret.xml',
   'org.freedesktop.portal.Session.xml',
   'org.freedesktop.portal.Settings.xml',
-  'org.freedesktop.portal.SpokenLanguage.xml',
   'org.freedesktop.portal.Trash.xml',
   'org.freedesktop.portal.Usb.xml',
   'org.freedesktop.portal.Wallpaper.xml',
@@ -45,6 +44,7 @@ portal_sources = files(
 
 portal_experimental_sources = files(
   'org.freedesktop.portal.experimental.Credential.xml',
+  'org.freedesktop.portal.experimental.SpokenLanguage1.xml',
 )
 
 portal_host_sources = files(
@@ -74,13 +74,13 @@ portal_impl_sources = files(
   'org.freedesktop.impl.portal.Secret.xml',
   'org.freedesktop.impl.portal.Session.xml',
   'org.freedesktop.impl.portal.Settings.xml',
-  'org.freedesktop.impl.portal.SpokenLanguage.xml',
   'org.freedesktop.impl.portal.Usb.xml',
   'org.freedesktop.impl.portal.Wallpaper.xml',
 )
 
 portal_experimental_impl_sources = files(
   'org.freedesktop.impl.portal.experimental.Credential.xml',
+  'org.freedesktop.impl.portal.experimental.SpokenLanguage1.xml',
 )
 
 background_monitor_sources = files(

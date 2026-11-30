@@ -6,10 +6,14 @@
 
 <node name="/" xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
   <!--
-      org.freedesktop.impl.portal.SpokenLanguage:
+      org.freedesktop.impl.portal.experimental.SpokenLanguage1:
       @short_description: Local spoken-language backend interface
+
+      **Interface**: ``org.freedesktop.impl.portal.experimental.SpokenLanguage1``
+
+      **Version**: Experimental 🧪
   -->
-  <interface name="org.freedesktop.impl.portal.SpokenLanguage">
+  <interface name="org.freedesktop.impl.portal.experimental.SpokenLanguage1">
     <!--
         GetUseCaseAvailability:
         @app_id: Application ID of the caller

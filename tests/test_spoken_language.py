@@ -6,6 +6,7 @@
 import fcntl
 import os
 import signal
+import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from itertools import count
 
@@ -19,13 +20,18 @@ BUS_NAME = "org.freedesktop.portal.Desktop"
 IMPL_BUS_NAME = "org.freedesktop.impl.portal.Test"
 DESKTOP_PATH = "/org/freedesktop/portal/desktop"
 MOCK_IFACE = "org.freedesktop.impl.portal.Mock"
-PORTAL = "SpokenLanguage"
+PORTAL = "experimental.SpokenLanguage1"
 USE_CASES = ("speech.transcribe", "speech.synthesize")
 INVALID_ARGUMENT = "org.freedesktop.portal.Error.InvalidArgument"
 ACCESS_DENIED = "org.freedesktop.DBus.Error.AccessDenied"
 REQUIRED_SEALS = fcntl.F_SEAL_GROW | fcntl.F_SEAL_WRITE | fcntl.F_SEAL_SHRINK
 
 _session_tokens = count()
+
+
+@pytest.fixture
+def xdp_overwrite_env():
+    return {"XDG_DESKTOP_PORTAL_ENABLE_EXPERIMENTAL": "SpokenLanguage1"}
 
 
 @pytest.fixture
@@ -78,7 +84,7 @@ def _create_session(
     instructions="Session instructions",
 ):
     interface = xdp.get_portal_iface(bus, portal)
-    token = f"{portal.lower()}_session_{next(_session_tokens)}"
+    token = f"model_session_{next(_session_tokens)}"
     request = xdp.Request(bus, interface)
     response = request.call(
         "CreateSession",
@@ -194,6 +200,17 @@ def _expect_dbus_error(name):
 
 
 class TestSpokenLanguage:
+    @pytest.mark.parametrize("xdp_overwrite_env", [{}])
+    def test_disabled_without_opt_in(self, portals, dbus_con):
+        desktop = xdp.get_xdp_dbus_object(dbus_con)
+        xml = desktop.Introspect(dbus_interface="org.freedesktop.DBus.Introspectable")
+        assert (
+            ET.fromstring(xml).find(
+                f"./interface[@name='org.freedesktop.portal.{PORTAL}']"
+            )
+            is None
+        )
+
     def test_version(self, portals, dbus_con):
         xdp.check_version(dbus_con, PORTAL, 1)
 
@@ -204,7 +221,9 @@ class TestSpokenLanguage:
             (
                 xdp.AppInfoFlatpak(
                     entitlements_version=1,
-                    entitlements=["org.freedesktop.portal.SpokenLanguage"],
+                    entitlements=[
+                        "org.freedesktop.portal.experimental.SpokenLanguage1"
+                    ],
                 ),
                 True,
             ),
@@ -381,14 +400,14 @@ class TestSpokenLanguage:
 
     def test_spoken_language_stream_transcribe(self, portals, dbus_con):
         interface, session, _, _ = _create_session(
-            dbus_con, "SpokenLanguage", "speech.transcribe"
+            dbus_con, PORTAL, "speech.transcribe"
         )
         mock_intf = xdp.get_mock_iface(dbus_con)
         audio = b"mock f32le audio"
 
         with _record_signals(
             dbus_con,
-            "SpokenLanguage",
+            PORTAL,
             ("ModelLoading", "TranscriptionReceived"),
         ) as signals:
             fd = _new_memfd("speech-audio", audio)
@@ -421,12 +440,12 @@ class TestSpokenLanguage:
 
     def test_spoken_language_stream_synthesize(self, portals, dbus_con):
         interface, session, _, _ = _create_session(
-            dbus_con, "SpokenLanguage", "speech.synthesize"
+            dbus_con, PORTAL, "speech.synthesize"
         )
         mock_intf = xdp.get_mock_iface(dbus_con)
 
         with _record_signals(
-            dbus_con, "SpokenLanguage", ("ModelLoading", "AudioReceived")
+            dbus_con, PORTAL, ("ModelLoading", "AudioReceived")
         ) as signals:
             request = xdp.Request(dbus_con, interface)
             response = request.call(
@@ -458,7 +477,7 @@ class TestSpokenLanguage:
 
     def test_synthesize_rejects_empty_text(self, portals, dbus_con):
         interface, session, _, _ = _create_session(
-            dbus_con, "SpokenLanguage", "speech.synthesize"
+            dbus_con, PORTAL, "speech.synthesize"
         )
         mock_intf = xdp.get_mock_iface(dbus_con)
 
