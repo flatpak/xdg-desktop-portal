@@ -394,7 +394,7 @@ class TestSpeech:
 
 
 class TestSpeechDeferredActivation:
-    """Tests for voice providers that are D-Bus activatable but not yet running.
+    """Tests for speech providers that are D-Bus activatable but not yet running.
     The portal should serve cached voices without activating the provider."""
 
     @pytest.fixture

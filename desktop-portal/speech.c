@@ -25,11 +25,11 @@ struct _XdpSpeech
 {
   XdpDbusSpeechSkeleton parent_instance;
 
-  XdpContext            *context;        /* (unowned) */
-  XdpDbusImplAccess     *access_impl;    /* (owned) (nullable) */
-  XdpSessionDexStore    *sessions;       /* (owned) */
-  XdpVoiceProviderStore *provider_store; /* (owned) */
-  GVariant              *voices;         /* (owned) aa{sv} */
+  XdpContext             *context;        /* (unowned) */
+  XdpDbusImplAccess      *access_impl;    /* (owned) (nullable) */
+  XdpSessionDexStore     *sessions;       /* (owned) */
+  XdpSpeechProviderStore *provider_store; /* (owned) */
+  GVariant               *voices;         /* (owned) aa{sv} */
 };
 
 static void xdp_speech_iface_init (XdpDbusSpeechIface *iface);
@@ -136,13 +136,13 @@ rebuild_voices (XdpSpeech *speech)
   g_autoptr (GList) providers = NULL;
   g_auto (GVariantBuilder) builder = G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE ("aa{sv}"));
 
-  providers = xdp_voice_provider_store_get_providers (speech->provider_store);
+  providers = xdp_speech_provider_store_get_providers (speech->provider_store);
 
   for (GList *l = providers; l; l = l->next)
     {
-      XdpVoiceProvider *provider = XDP_VOICE_PROVIDER (l->data);
-      const char *provider_id = xdp_voice_provider_get_bus_name (provider);
-      GVariant *voices = xdp_voice_provider_get_voices (provider);
+      XdpSpeechProvider *provider = XDP_SPEECH_PROVIDER (l->data);
+      const char *provider_id = xdp_speech_provider_get_bus_name (provider);
+      GVariant *voices = xdp_speech_provider_get_voices (provider);
       g_autoptr (GVariantIter) voice_iter = NULL;
       GVariant *voice_name = NULL;
       GVariant *voice_id = NULL;
@@ -176,8 +176,8 @@ rebuild_voices (XdpSpeech *speech)
 }
 
 static void
-on_provider_store_changed (XdpVoiceProviderStore *store,
-                           XdpSpeech             *speech)
+on_provider_store_changed (XdpSpeechProviderStore *store,
+                           XdpSpeech              *speech)
 {
   rebuild_voices (speech);
   emit_voices_changed (speech);
@@ -311,7 +311,7 @@ handle_get_provider_details (XdpDbusSpeech         *object,
   XdpSpeechSession *session = NULL;
   XdpAppInfo *app_info = xdp_invocation_get_app_info (invocation);
   g_autoptr (GError) error = NULL;
-  XdpVoiceProvider *vp;
+  XdpSpeechProvider *provider;
   const char *provider_name;
 
   session =
@@ -348,8 +348,8 @@ handle_get_provider_details (XdpDbusSpeech         *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  vp = xdp_voice_provider_store_lookup (speech->provider_store, arg_provider_id);
-  provider_name = vp ? xdp_voice_provider_get_name (vp) : NULL;
+  provider = xdp_speech_provider_store_lookup (speech->provider_store, arg_provider_id);
+  provider_name = provider ? xdp_speech_provider_get_name (provider) : NULL;
   if (!provider_name)
     return G_DBUS_METHOD_INVOCATION_HANDLED;
 
@@ -413,7 +413,7 @@ handle_get_voices (XdpDbusSpeech         *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  dex_await (xdp_voice_provider_store_wait_ready (speech->provider_store), NULL);
+  dex_await (xdp_speech_provider_store_wait_ready (speech->provider_store), NULL);
 
   {
     g_auto (GVariantBuilder) request_data_builder = G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
@@ -448,7 +448,7 @@ handle_synthesize (XdpDbusSpeech         *object,
   g_autoptr (XdpRequestDex) request = NULL;
   XdpAppInfo *app_info = xdp_invocation_get_app_info (invocation);
   XdpSpeechSession *session = NULL;
-  XdpVoiceProvider *vp;
+  XdpSpeechProvider *provider;
   g_autoptr (GError) error = NULL;
 
   session =
@@ -485,16 +485,16 @@ handle_synthesize (XdpDbusSpeech         *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  dex_await (xdp_voice_provider_store_wait_ready (speech->provider_store), NULL);
+  dex_await (xdp_speech_provider_store_wait_ready (speech->provider_store), NULL);
 
-  vp = xdp_voice_provider_store_lookup (speech->provider_store, arg_provider_id);
-  if (!vp || !xdp_voice_provider_is_ready (vp))
+  provider = xdp_speech_provider_store_lookup (speech->provider_store, arg_provider_id);
+  if (!provider || !xdp_speech_provider_is_ready (provider))
     {
       g_warning ("No provider found");
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  if (!dex_await (xdp_voice_provider_ensure_active (vp), &error))
+  if (!dex_await (xdp_speech_provider_ensure_active (provider), &error))
     {
       g_auto (GVariantBuilder) builder = G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
 
@@ -505,10 +505,10 @@ handle_synthesize (XdpDbusSpeech         *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  if (!dex_await (xdp_voice_provider_synthesize (vp,
-                                                  arg_pipe_fd, arg_text, arg_voice_id,
-                                                  arg_pitch, arg_rate, arg_is_ssml,
-                                                  arg_language, fd_list),
+  if (!dex_await (xdp_speech_provider_synthesize (provider,
+                                                   arg_pipe_fd, arg_text, arg_voice_id,
+                                                   arg_pitch, arg_rate, arg_is_ssml,
+                                                   arg_language, fd_list),
                    &error))
     {
       g_auto (GVariantBuilder) builder = G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
@@ -573,7 +573,7 @@ xdp_speech_new (XdpContext *context, XdpDbusImplAccess *access_impl)
   speech->voices = g_variant_ref_sink (
       g_variant_new_array (G_VARIANT_TYPE ("a{sv}"), NULL, 0));
 
-  speech->provider_store = xdp_voice_provider_store_new (connection);
+  speech->provider_store = xdp_speech_provider_store_new (connection);
   g_signal_connect_object (speech->provider_store, "changed",
                            G_CALLBACK (on_provider_store_changed), speech, 0);
 

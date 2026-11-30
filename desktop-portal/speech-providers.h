@@ -7,43 +7,43 @@
 #include <gio/gunixfdlist.h>
 #include <libdex.h>
 
-#define XDP_TYPE_VOICE_PROVIDER (xdp_voice_provider_get_type ())
-G_DECLARE_FINAL_TYPE (XdpVoiceProvider,
-                      xdp_voice_provider,
-                      XDP, VOICE_PROVIDER,
+#define XDP_TYPE_SPEECH_PROVIDER (xdp_speech_provider_get_type ())
+G_DECLARE_FINAL_TYPE (XdpSpeechProvider,
+                      xdp_speech_provider,
+                      XDP, SPEECH_PROVIDER,
                       GObject)
 
-const char * xdp_voice_provider_get_bus_name (XdpVoiceProvider *self);
+const char * xdp_speech_provider_get_bus_name (XdpSpeechProvider *self);
 
-const char * xdp_voice_provider_get_name (XdpVoiceProvider *self);
+const char * xdp_speech_provider_get_name (XdpSpeechProvider *self);
 
-GVariant * xdp_voice_provider_get_voices (XdpVoiceProvider *self);
+GVariant * xdp_speech_provider_get_voices (XdpSpeechProvider *self);
 
-gboolean xdp_voice_provider_is_ready (XdpVoiceProvider *self);
+gboolean xdp_speech_provider_is_ready (XdpSpeechProvider *self);
 
-DexFuture * xdp_voice_provider_ensure_active (XdpVoiceProvider *self);
+DexFuture * xdp_speech_provider_ensure_active (XdpSpeechProvider *self);
 
-DexFuture * xdp_voice_provider_synthesize (XdpVoiceProvider *self,
-                                           GVariant         *pipe_fd,
-                                           const char       *text,
-                                           const char       *voice_id,
-                                           double            pitch,
-                                           double            rate,
-                                           gboolean          is_ssml,
-                                           const char       *language,
-                                           GUnixFDList      *fd_list);
+DexFuture * xdp_speech_provider_synthesize (XdpSpeechProvider *self,
+                                            GVariant          *pipe_fd,
+                                            const char        *text,
+                                            const char        *voice_id,
+                                            double             pitch,
+                                            double             rate,
+                                            gboolean           is_ssml,
+                                            const char        *language,
+                                            GUnixFDList       *fd_list);
 
-#define XDP_TYPE_VOICE_PROVIDER_STORE (xdp_voice_provider_store_get_type ())
-G_DECLARE_FINAL_TYPE (XdpVoiceProviderStore,
-                      xdp_voice_provider_store,
-                      XDP, VOICE_PROVIDER_STORE,
+#define XDP_TYPE_SPEECH_PROVIDER_STORE (xdp_speech_provider_store_get_type ())
+G_DECLARE_FINAL_TYPE (XdpSpeechProviderStore,
+                      xdp_speech_provider_store,
+                      XDP, SPEECH_PROVIDER_STORE,
                       GObject)
 
-XdpVoiceProviderStore * xdp_voice_provider_store_new (GDBusConnection *connection);
+XdpSpeechProviderStore * xdp_speech_provider_store_new (GDBusConnection *connection);
 
-DexFuture * xdp_voice_provider_store_wait_ready (XdpVoiceProviderStore *store);
+DexFuture * xdp_speech_provider_store_wait_ready (XdpSpeechProviderStore *store);
 
-XdpVoiceProvider * xdp_voice_provider_store_lookup (XdpVoiceProviderStore *store,
-                                                    const char            *provider_id);
+XdpSpeechProvider * xdp_speech_provider_store_lookup (XdpSpeechProviderStore *store,
+                                                      const char             *provider_id);
 
-GList * xdp_voice_provider_store_get_providers (XdpVoiceProviderStore *store);
+GList * xdp_speech_provider_store_get_providers (XdpSpeechProviderStore *store);

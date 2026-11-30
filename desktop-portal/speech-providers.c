@@ -16,7 +16,7 @@
 #define VOICE_CACHE_TABLE "speech-voices"
 #define PROVIDER_INIT_MAX_DELAY_MSEC 2000
 
-typedef struct _XdpVoiceProvider
+typedef struct _XdpSpeechProvider
 {
   GObject parent;
 
@@ -26,10 +26,10 @@ typedef struct _XdpVoiceProvider
   GCancellable        *cancellable;  /* (owned) */
   SpeechProviderProxy *proxy;        /* (owned) (nullable) */
   GVariant            *voices;       /* (owned) (nullable) */
-} XdpVoiceProvider;
+} XdpSpeechProvider;
 
-G_DEFINE_FINAL_TYPE (XdpVoiceProvider,
-                     xdp_voice_provider,
+G_DEFINE_FINAL_TYPE (XdpSpeechProvider,
+                     xdp_speech_provider,
                      G_TYPE_OBJECT)
 
 enum
@@ -41,19 +41,19 @@ enum
 static unsigned int provider_signals[N_PROVIDER_SIGNALS] = { 0 };
 
 const char *
-xdp_voice_provider_get_bus_name (XdpVoiceProvider *self)
+xdp_speech_provider_get_bus_name (XdpSpeechProvider *self)
 {
   return self->bus_name;
 }
 
 GVariant *
-xdp_voice_provider_get_voices (XdpVoiceProvider *self)
+xdp_speech_provider_get_voices (XdpSpeechProvider *self)
 {
   return self->voices;
 }
 
 const char *
-xdp_voice_provider_get_name (XdpVoiceProvider *self)
+xdp_speech_provider_get_name (XdpSpeechProvider *self)
 {
   if (!self->proxy)
     return NULL;
@@ -62,21 +62,21 @@ xdp_voice_provider_get_name (XdpVoiceProvider *self)
 }
 
 gboolean
-xdp_voice_provider_is_ready (XdpVoiceProvider *self)
+xdp_speech_provider_is_ready (XdpSpeechProvider *self)
 {
   return self->proxy != NULL;
 }
 
 DexFuture *
-xdp_voice_provider_synthesize (XdpVoiceProvider *self,
-                               GVariant         *pipe_fd,
-                               const char       *text,
-                               const char       *voice_id,
-                               double            pitch,
-                               double            rate,
-                               gboolean          is_ssml,
-                               const char       *language,
-                               GUnixFDList      *fd_list)
+xdp_speech_provider_synthesize (XdpSpeechProvider *self,
+                                GVariant          *pipe_fd,
+                                const char        *text,
+                                const char        *voice_id,
+                                double             pitch,
+                                double             rate,
+                                gboolean           is_ssml,
+                                const char        *language,
+                                GUnixFDList       *fd_list)
 {
   return speech_provider_proxy_call_synthesize_future (self->proxy,
                                                        pipe_fd, text, voice_id,
@@ -133,7 +133,7 @@ lookup_cached_voices (const char *bus_name)
 static void
 on_voices_notify (SpeechProviderProxy *proxy,
                   GParamSpec          *pspec,
-                  XdpVoiceProvider    *self)
+                  XdpSpeechProvider   *self)
 {
   GVariant *voices = speech_provider_proxy_get_voices (proxy);
 
@@ -150,7 +150,7 @@ on_voices_notify (SpeechProviderProxy *proxy,
 static DexFuture *
 init_provider_fiber (gpointer user_data)
 {
-  XdpVoiceProvider *self = XDP_VOICE_PROVIDER (user_data);
+  XdpSpeechProvider *self = XDP_SPEECH_PROVIDER (user_data);
   g_autoptr (GVariant) cached_voices = NULL;
   g_autoptr (GError) error = NULL;
   GVariant *voices;
@@ -204,7 +204,7 @@ on_name_owner_notify (GDBusProxy *proxy,
 }
 
 static DexFuture *
-wait_for_name_owner (XdpVoiceProvider *self)
+wait_for_name_owner (XdpSpeechProvider *self)
 {
   DexPromise *promise;
 
@@ -222,7 +222,7 @@ wait_for_name_owner (XdpVoiceProvider *self)
 }
 
 DexFuture *
-xdp_voice_provider_ensure_active (XdpVoiceProvider *self)
+xdp_speech_provider_ensure_active (XdpSpeechProvider *self)
 {
   DexFuture *start;
 
@@ -246,7 +246,7 @@ xdp_voice_provider_ensure_active (XdpVoiceProvider *self)
 }
 
 static DexFuture *
-xdp_voice_provider_init_voices (XdpVoiceProvider *self)
+xdp_speech_provider_init_voices (XdpSpeechProvider *self)
 {
   return dex_future_first (
       dex_scheduler_spawn (NULL, 0, init_provider_fiber, self, NULL),
@@ -254,12 +254,12 @@ xdp_voice_provider_init_voices (XdpVoiceProvider *self)
       NULL);
 }
 
-static XdpVoiceProvider *
-xdp_voice_provider_new (const char      *bus_name,
-                        const char      *obj_path,
-                        GDBusConnection *connection)
+static XdpSpeechProvider *
+xdp_speech_provider_new (const char      *bus_name,
+                         const char      *obj_path,
+                         GDBusConnection *connection)
 {
-  XdpVoiceProvider *self = g_object_new (XDP_TYPE_VOICE_PROVIDER, NULL);
+  XdpSpeechProvider *self = g_object_new (XDP_TYPE_SPEECH_PROVIDER, NULL);
 
   self->bus_name = g_strdup (bus_name);
   self->obj_path = g_strdup (obj_path);
@@ -270,14 +270,14 @@ xdp_voice_provider_new (const char      *bus_name,
 }
 
 static void
-xdp_voice_provider_init (XdpVoiceProvider *self)
+xdp_speech_provider_init (XdpSpeechProvider *self)
 {
 }
 
 static void
-xdp_voice_provider_dispose (GObject *object)
+xdp_speech_provider_dispose (GObject *object)
 {
-  XdpVoiceProvider *self = XDP_VOICE_PROVIDER (object);
+  XdpSpeechProvider *self = XDP_SPEECH_PROVIDER (object);
 
   g_cancellable_cancel (self->cancellable);
   g_clear_object (&self->cancellable);
@@ -286,15 +286,15 @@ xdp_voice_provider_dispose (GObject *object)
   g_clear_pointer (&self->bus_name, g_free);
   g_clear_pointer (&self->obj_path, g_free);
 
-  G_OBJECT_CLASS (xdp_voice_provider_parent_class)->dispose (object);
+  G_OBJECT_CLASS (xdp_speech_provider_parent_class)->dispose (object);
 }
 
 static void
-xdp_voice_provider_class_init (XdpVoiceProviderClass *klass)
+xdp_speech_provider_class_init (XdpSpeechProviderClass *klass)
 {
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
-  object_class->dispose = xdp_voice_provider_dispose;
+  object_class->dispose = xdp_speech_provider_dispose;
 
   provider_signals[VOICES_CHANGED] =
       g_signal_new ("voices-changed",
@@ -304,21 +304,21 @@ xdp_voice_provider_class_init (XdpVoiceProviderClass *klass)
                     G_TYPE_NONE, 0);
 }
 
-/* XdpVoiceProviderStore */
+/* XdpSpeechProviderStore */
 
-typedef struct _XdpVoiceProviderStore
+typedef struct _XdpSpeechProviderStore
 {
   GObject parent;
 
   GDBusConnection *connection;      /* (unowned) */
   GAppInfoMonitor *app_info_monitor; /* (owned) */
-  GHashTable      *providers;        /* (owned) char * -> XdpVoiceProvider */
+  GHashTable      *providers;        /* (owned) char * -> XdpSpeechProvider */
   DexFuture       *batch;           /* (owned) (nullable) */
   DexFuture       *ready;           /* (owned) */
-} XdpVoiceProviderStore;
+} XdpSpeechProviderStore;
 
-G_DEFINE_FINAL_TYPE (XdpVoiceProviderStore,
-                     xdp_voice_provider_store,
+G_DEFINE_FINAL_TYPE (XdpSpeechProviderStore,
+                     xdp_speech_provider_store,
                      G_TYPE_OBJECT)
 
 enum
@@ -330,8 +330,8 @@ enum
 static unsigned int store_signals[N_STORE_SIGNALS] = { 0 };
 
 static void
-on_provider_voices_changed (XdpVoiceProvider      *provider,
-                            XdpVoiceProviderStore *store)
+on_provider_voices_changed (XdpSpeechProvider      *provider,
+                            XdpSpeechProviderStore *store)
 {
   g_signal_emit (store, store_signals[STORE_CHANGED], 0);
 }
@@ -340,7 +340,7 @@ static DexFuture *
 on_batch_complete (DexFuture *completed,
                    gpointer   user_data)
 {
-  XdpVoiceProviderStore *store = XDP_VOICE_PROVIDER_STORE (user_data);
+  XdpSpeechProviderStore *store = XDP_SPEECH_PROVIDER_STORE (user_data);
 
   g_signal_emit (store, store_signals[STORE_CHANGED], 0);
 
@@ -351,7 +351,7 @@ on_batch_complete (DexFuture *completed,
 }
 
 static void
-xdp_voice_provider_store_collect (XdpVoiceProviderStore *store)
+xdp_speech_provider_store_collect (XdpSpeechProviderStore *store)
 {
   g_autolist (GDesktopAppInfo) implementations = NULL;
   g_autoptr (GHashTable) new_names = NULL;
@@ -406,19 +406,19 @@ xdp_voice_provider_store_collect (XdpVoiceProviderStore *store)
   g_hash_table_iter_init (&iter, new_names);
   while (g_hash_table_iter_next (&iter, (gpointer *) &bus_name, (gpointer *) &obj_path))
     {
-      XdpVoiceProvider *provider;
+      XdpSpeechProvider *provider;
 
       if (g_hash_table_contains (store->providers, bus_name))
         continue;
 
-      provider = xdp_voice_provider_new (bus_name, obj_path,
-                                         store->connection);
+      provider = xdp_speech_provider_new (bus_name, obj_path,
+                                          store->connection);
       g_signal_connect_object (provider, "voices-changed",
                                G_CALLBACK (on_provider_voices_changed),
                                store, 0);
       g_hash_table_insert (store->providers, g_strdup (bus_name), provider);
       g_ptr_array_add (futures,
-                       xdp_voice_provider_init_voices (provider));
+                       xdp_speech_provider_init_voices (provider));
     }
 
   if (futures->len > 0)
@@ -443,35 +443,35 @@ xdp_voice_provider_store_collect (XdpVoiceProviderStore *store)
 
 static void
 on_app_info_changed (GAppInfoMonitor       *monitor,
-                     XdpVoiceProviderStore *store)
+                     XdpSpeechProviderStore *store)
 {
-  xdp_voice_provider_store_collect (store);
+  xdp_speech_provider_store_collect (store);
 }
 
 static void
-xdp_voice_provider_store_init (XdpVoiceProviderStore *store)
+xdp_speech_provider_store_init (XdpSpeechProviderStore *store)
 {
 }
 
 static void
-xdp_voice_provider_store_dispose (GObject *object)
+xdp_speech_provider_store_dispose (GObject *object)
 {
-  XdpVoiceProviderStore *store = XDP_VOICE_PROVIDER_STORE (object);
+  XdpSpeechProviderStore *store = XDP_SPEECH_PROVIDER_STORE (object);
 
   dex_clear (&store->batch);
   dex_clear (&store->ready);
   g_clear_pointer (&store->providers, g_hash_table_unref);
   g_clear_object (&store->app_info_monitor);
 
-  G_OBJECT_CLASS (xdp_voice_provider_store_parent_class)->dispose (object);
+  G_OBJECT_CLASS (xdp_speech_provider_store_parent_class)->dispose (object);
 }
 
 static void
-xdp_voice_provider_store_class_init (XdpVoiceProviderStoreClass *klass)
+xdp_speech_provider_store_class_init (XdpSpeechProviderStoreClass *klass)
 {
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
-  object_class->dispose = xdp_voice_provider_store_dispose;
+  object_class->dispose = xdp_speech_provider_store_dispose;
 
   store_signals[STORE_CHANGED] =
       g_signal_new ("changed",
@@ -481,12 +481,12 @@ xdp_voice_provider_store_class_init (XdpVoiceProviderStoreClass *klass)
                     G_TYPE_NONE, 0);
 }
 
-XdpVoiceProviderStore *
-xdp_voice_provider_store_new (GDBusConnection *connection)
+XdpSpeechProviderStore *
+xdp_speech_provider_store_new (GDBusConnection *connection)
 {
-  g_autoptr (XdpVoiceProviderStore) store = NULL;
+  g_autoptr (XdpSpeechProviderStore) store = NULL;
 
-  store = g_object_new (XDP_TYPE_VOICE_PROVIDER_STORE, NULL);
+  store = g_object_new (XDP_TYPE_SPEECH_PROVIDER_STORE, NULL);
   store->connection = connection;
   store->providers =
       g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_object_unref);
@@ -497,26 +497,26 @@ xdp_voice_provider_store_new (GDBusConnection *connection)
   g_signal_connect_object (store->app_info_monitor, "changed",
                            G_CALLBACK (on_app_info_changed), store, 0);
 
-  xdp_voice_provider_store_collect (store);
+  xdp_speech_provider_store_collect (store);
 
   return g_steal_pointer (&store);
 }
 
 DexFuture *
-xdp_voice_provider_store_wait_ready (XdpVoiceProviderStore *store)
+xdp_speech_provider_store_wait_ready (XdpSpeechProviderStore *store)
 {
   return dex_ref (store->ready);
 }
 
-XdpVoiceProvider *
-xdp_voice_provider_store_lookup (XdpVoiceProviderStore *store,
-                                 const char            *provider_id)
+XdpSpeechProvider *
+xdp_speech_provider_store_lookup (XdpSpeechProviderStore *store,
+                                  const char             *provider_id)
 {
   return g_hash_table_lookup (store->providers, provider_id);
 }
 
 GList *
-xdp_voice_provider_store_get_providers (XdpVoiceProviderStore *store)
+xdp_speech_provider_store_get_providers (XdpSpeechProviderStore *store)
 {
   return g_hash_table_get_values (store->providers);
 }
