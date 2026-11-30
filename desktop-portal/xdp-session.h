@@ -63,9 +63,28 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (XdpSession, g_object_unref)
 #define SESSION_AUTOLOCK(session) \
   G_MUTEX_AUTO_LOCK (&session->mutex, G_PASTE (request_auto_locker, __LINE__));
 
+static inline void
+xdp_session_auto_unlock_unref_helper (XdpSession **session)
+{
+  if (!*session)
+    return;
+
+  g_mutex_unlock (&(*session)->mutex);
+  g_object_unref (*session);
+}
+
+static inline XdpSession *
+xdp_session_auto_lock_helper (XdpSession *session)
+{
+  if (session)
+    g_mutex_lock (&session->mutex);
+  return session;
+}
+
 #define SESSION_AUTOLOCK_UNREF(session) \
-  G_MUTEX_AUTO_LOCK (&session->mutex, G_PASTE (request_auto_locker, __LINE__)); \
-  g_autoptr(XdpSession) G_PASTE (request_auto_unref, __LINE__) = session;
+  G_GNUC_UNUSED __attribute__((cleanup (xdp_session_auto_unlock_unref_helper))) \
+  XdpSession * G_PASTE (session_auto_unlock_unref, __LINE__) = \
+    xdp_session_auto_lock_helper (session);
 
 const char * lookup_session_token (GVariant *options);
 
