@@ -13,15 +13,7 @@ G_DECLARE_FINAL_TYPE (XdpSpeechProvider,
                       XDP, SPEECH_PROVIDER,
                       GObject)
 
-const char * xdp_speech_provider_get_bus_name (XdpSpeechProvider *self);
-
-const char * xdp_speech_provider_get_name (XdpSpeechProvider *self);
-
-GVariant * xdp_speech_provider_get_voices (XdpSpeechProvider *self);
-
-gboolean xdp_speech_provider_is_ready (XdpSpeechProvider *self);
-
-DexFuture * xdp_speech_provider_ensure_active (XdpSpeechProvider *self);
+DexFuture * xdp_speech_provider_get_name (XdpSpeechProvider *self);
 
 DexFuture * xdp_speech_provider_synthesize (XdpSpeechProvider *self,
                                             GVariant          *pipe_fd,
@@ -46,4 +38,4 @@ DexFuture * xdp_speech_provider_store_wait_ready (XdpSpeechProviderStore *store)
 XdpSpeechProvider * xdp_speech_provider_store_lookup (XdpSpeechProviderStore *store,
                                                       const char             *provider_id);
 
-GList * xdp_speech_provider_store_get_providers (XdpSpeechProviderStore *store);
+DexFuture * xdp_speech_provider_store_get_voices (XdpSpeechProviderStore *store);

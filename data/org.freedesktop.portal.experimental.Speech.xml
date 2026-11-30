@@ -134,6 +134,13 @@
         * ``name`` (``s``)
 
           A human readable, localized name for the provider.
+
+        * ``error-message`` (``s``)
+
+          A message describing why the provider details could not be retrieved.
+          Returned with a response of ``2``, which is also used,
+          without an error message, when @provider_id does not name a provider
+          available to this application.
     -->
     <method name="GetProviderDetails">
       <arg type="o" name="session_handle" direction="in"/>
@@ -201,6 +208,11 @@
               https://project-spiel.org/libspiel/flags.VoiceFeature.html
             * ``languages`` (``as``): The languages the voice supports,
               represented as BCP 47 tags (https://datatracker.ietf.org/doc/html/rfc5646).
+
+        * ``error-message`` (``s``)
+
+          A message describing why the voices could not be retrieved.
+          Returned with a response of ``2``.
 
         A response of ``1`` means the user did not grant access to speech
         synthesis, and no results are returned.

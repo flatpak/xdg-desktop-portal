@@ -4,7 +4,10 @@
 # This file is formatted with Python Black
 # mypy: disable-error-code="misc"
 
+import contextlib
+import json
 import os
+import sys
 
 import dbus
 import dbus.service
@@ -16,11 +19,16 @@ SYSTEM_BUS = False
 MAIN_IFACE = "org.freedesktop.Speech.Provider"
 MOCK_IFACE = "org.freedesktop.Speech.Provider.Mock"
 BUS_NAME = "org.one.Speech.Provider"
-MAIN_OBJ = "/org/one/Speech/Provider"
 
 VERSION = 1
 
 logger = init_logger(__name__)
+
+# Alter BUS_NAME at import time.
+with contextlib.suppress(IndexError, KeyError, TypeError, ValueError):
+    BUS_NAME = json.loads(sys.argv[-1])["name"]
+
+MAIN_OBJ = "/" + BUS_NAME.replace(".", "/")
 
 PROPS = {
     "Name": "Mock Speech Provider",

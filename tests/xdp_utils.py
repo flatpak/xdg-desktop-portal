@@ -3,6 +3,7 @@
 #
 # This file is formatted with Python Black
 
+import json
 import logging
 import os
 import shutil
@@ -299,6 +300,7 @@ class AppStore:
         no_display: bool = False,
         dbus_activatable: bool = False,
         extra_desktop_keys: dict[str, str] | None = None,
+        dbusmock_params: dict[str, Any] | None = None,
     ) -> None:
         if template:
             template_path = (
@@ -309,6 +311,7 @@ class AppStore:
             exec_ = (
                 f"/usr/bin/env PYTHONPATH={repo_root}"
                 f" {python3} -m dbusmock -l /dev/stderr -t {template_path}"
+                f" -p '{json.dumps(dbusmock_params or {})}'"
             )
             dbus_activatable = True
             no_display = True
