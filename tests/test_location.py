@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # SPDX-FileCopyrightText: Copyright © the xdg-desktop-portal contributors
 
+import os
+
 import dbus
 import pytest
+from gi.repository import Gio, GLib
 
 import tests.xdp_utils as xdp
 
@@ -126,4 +129,175 @@ class TestLocation:
         assert (
             excinfo.value.get_dbus_name()
             == "org.freedesktop.portal.Error.InvalidArgument"
+        )
+
+    def _assert_second_session_receives_single_updates(
+        self, dbus_con, dbus_con_sys, geoclue_mock_intf, close_first_session
+    ):
+        client_stopped = [False]
+        location_reads = []
+
+        def on_client_stopped():
+            client_stopped[0] = True
+
+        def on_location_read(path):
+            location_reads.append(str(path))
+
+        dbus_con_sys.add_signal_receiver(
+            on_client_stopped,
+            "ClientStopped",
+            dbus_interface="org.freedesktop.GeoClue2.Mock",
+        )
+        dbus_con_sys.add_signal_receiver(
+            on_location_read,
+            "LocationRead",
+            dbus_interface="org.freedesktop.GeoClue2.Mock",
+        )
+
+        close_first_session()
+        xdp.wait_for(lambda: client_stopped[0])
+        location_reads.clear()
+
+        location_intf = xdp.get_portal_iface(dbus_con, "Location")
+        updated_sessions = []
+
+        def cb_location_updated(session_handle, location):
+            updated_sessions.append(str(session_handle))
+
+        location_intf.connect_to_signal("LocationUpdated", cb_location_updated)
+
+        session2 = xdp.Session(
+            dbus_con,
+            location_intf.CreateSession({"session_handle_token": "session_token2"}),
+        )
+        start_req = xdp.Request(dbus_con, location_intf)
+        start_resp = start_req.call(
+            "Start",
+            session_handle=session2.handle,
+            parent_window="window-hndl",
+            options={},
+        )
+        assert start_resp
+        assert start_resp.response == 0
+
+        xdp.wait_for(lambda: len(updated_sessions) >= 1)
+        assert updated_sessions == [session2.handle]
+
+        geoclue_mock_intf.ChangeLocation(
+            {
+                "Latitude": dbus.UInt32(42),
+                "Longitude": dbus.UInt32(24),
+                "Accuracy": dbus.UInt32(1),
+            }
+        )
+
+        xdp.wait_for(lambda: len(updated_sessions) >= 2)
+        assert updated_sessions == [session2.handle, session2.handle]
+        xdp.wait_for(lambda: len(location_reads) >= 2)
+        assert location_reads == [
+            "/org/freedesktop/GeoClue2/Location/2",
+            "/org/freedesktop/GeoClue2/Location/3",
+        ]
+
+    def test_disconnect_does_not_leak_signal(self, portals, dbus_con, dbus_con_sys):
+        geoclue_mock_intf = self.get_geoclue_mock(dbus_con_sys)
+        address = os.environ["DBUS_SESSION_BUS_ADDRESS"]
+
+        con1 = Gio.DBusConnection.new_for_address_sync(
+            address,
+            Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT
+            | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+            None,
+            None,
+        )
+        session1_path = con1.call_sync(
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Location",
+            "CreateSession",
+            GLib.Variant(
+                "(a{sv})",
+                ({"session_handle_token": GLib.Variant("s", "session_token1")},),
+            ),
+            GLib.VariantType.new("(o)"),
+            Gio.DBusCallFlags.NONE,
+            -1,
+            None,
+        ).unpack()[0]
+
+        first_updated = [False]
+
+        def on_loc1(
+            connection,
+            sender,
+            object_path,
+            interface_name,
+            signal_name,
+            parameters,
+            user_data,
+        ):
+            first_updated[0] = True
+
+        con1.signal_subscribe(
+            None,
+            "org.freedesktop.portal.Location",
+            "LocationUpdated",
+            "/org/freedesktop/portal/desktop",
+            None,
+            Gio.DBusSignalFlags.NONE,
+            on_loc1,
+            None,
+        )
+
+        con1.call_sync(
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Location",
+            "Start",
+            GLib.Variant(
+                "(osa{sv})",
+                (session1_path, "window-hndl", {}),
+            ),
+            GLib.VariantType.new("(o)"),
+            Gio.DBusCallFlags.NONE,
+            -1,
+            None,
+        )
+
+        xdp.wait_for(lambda: first_updated[0])
+        self._assert_second_session_receives_single_updates(
+            dbus_con, dbus_con_sys, geoclue_mock_intf, lambda: con1.close_sync(None)
+        )
+
+    def test_close_does_not_leak_signal(self, portals, dbus_con, dbus_con_sys):
+        location_intf = xdp.get_portal_iface(dbus_con, "Location")
+        geoclue_mock_intf = self.get_geoclue_mock(dbus_con_sys)
+
+        session1 = xdp.Session(
+            dbus_con,
+            location_intf.CreateSession({"session_handle_token": "session_token1"}),
+        )
+        first_updated = [False]
+
+        def cb_loc1(session_handle, location):
+            if str(session_handle) == session1.handle:
+                first_updated[0] = True
+
+        sig_match = location_intf.connect_to_signal("LocationUpdated", cb_loc1)
+
+        start_req = xdp.Request(dbus_con, location_intf)
+        start_resp = start_req.call(
+            "Start",
+            session_handle=session1.handle,
+            parent_window="window-hndl",
+            options={},
+        )
+        assert start_resp
+        assert start_resp.response == 0
+
+        xdp.wait_for(lambda: first_updated[0])
+        sig_match.remove()
+
+        self._assert_second_session_receives_single_updates(
+            dbus_con, dbus_con_sys, geoclue_mock_intf, session1.close
         )

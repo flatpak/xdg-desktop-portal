@@ -76,6 +76,7 @@ typedef struct
   guint accuracy;
 
   GeoclueClient *client;
+  gulong location_updated_id;
 } LocationSession;
 
 typedef struct
@@ -117,7 +118,11 @@ location_session_close (XdpSession *session)
   loc_session->state = LOCATION_SESSION_STATE_CLOSED;
 
   if (loc_session->client)
-    geoclue_client_call_stop (loc_session->client, NULL, NULL, NULL);
+    {
+      g_clear_signal_handler (&loc_session->location_updated_id,
+                              loc_session->client);
+      geoclue_client_call_stop (loc_session->client, NULL, NULL, NULL);
+    }
 
   g_debug ("location session '%s' closed", xdp_session_get_object_path (session));
 }
@@ -127,6 +132,9 @@ location_session_finalize (GObject *object)
 {
   LocationSession *loc_session = LOCATION_SESSION (object);
 
+  if (loc_session->client)
+    g_clear_signal_handler (&loc_session->location_updated_id,
+                            loc_session->client);
   g_clear_object (&loc_session->client);
 
   G_OBJECT_CLASS (location_session_parent_class)->finalize (object);
@@ -292,15 +300,18 @@ location_session_start (LocationSession *loc_session)
                            "RequestedAccuracyLevel",
                            g_variant_new_uint32 (loc_session->accuracy));
 
-  g_signal_connect_object (loc_session->client, "location-updated",
-                           G_CALLBACK (on_location_updated),
-                           loc_session,
-                           G_CONNECT_DEFAULT);
+  loc_session->location_updated_id =
+    g_signal_connect_object (loc_session->client, "location-updated",
+                             G_CALLBACK (on_location_updated),
+                             loc_session,
+                             G_CONNECT_DEFAULT);
 
   if (!geoclue_client_call_start_sync (loc_session->client, NULL, &error))
     {
       g_warning ("Starting GeoClue client failed: %s", error->message);
       loc_session->state = LOCATION_SESSION_STATE_CLOSED;
+      g_clear_signal_handler (&loc_session->location_updated_id,
+                              loc_session->client);
       g_clear_object (&loc_session->client);
       return FALSE;
     }

@@ -20,12 +20,29 @@ VERSION = 1
 logger = init_logger(__name__)
 
 
+class GeoClueLocation(mockobject.DBusMockObject):
+    @dbus.service.method(
+        dbus.PROPERTIES_IFACE,
+        in_signature="s",
+        out_signature="a{sv}",
+    )
+    def GetAll(self, interface_name, *args, **kwargs):
+        self.EmitSignal(
+            MOCK_IFACE,
+            "LocationRead",
+            "o",
+            [dbus.ObjectPath(self.path)],
+        )
+        return super().GetAll(interface_name, *args, **kwargs)
+
+
 class GeoClueClient(mockobject.DBusMockObject):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         self.started = False
         self.location = 0
+        self.current_location_path = None
         self.data = {"Latitude": 0, "Longitude": 0, "Accuracy": 0}
 
     @dbus.service.method(
@@ -46,7 +63,10 @@ class GeoClueClient(mockobject.DBusMockObject):
     def Stop(self):
         logger.debug("Stop()")
         self.started = False
-        self.RemoveObject(f"/org/freedesktop/GeoClue2/Location/{self.location}")
+        if self.current_location_path is not None:
+            self.RemoveObject(self.current_location_path)
+            self.current_location_path = None
+        self.EmitSignal(MOCK_IFACE, "ClientStopped", "", [])
 
     @dbus.service.method(
         MOCK_IFACE,
@@ -61,11 +81,10 @@ class GeoClueClient(mockobject.DBusMockObject):
         if not self.started:
             return
 
-        old_path = "/"
-        if self.location > 0:
-            old_path = f"/org/freedesktop/GeoClue2/Location/{self.location}"
+        old_path = self.current_location_path or "/"
         self.location = self.location + 1
         new_path = f"/org/freedesktop/GeoClue2/Location/{self.location}"
+        self.current_location_path = new_path
 
         self.AddObject(
             new_path,
@@ -76,6 +95,7 @@ class GeoClueClient(mockobject.DBusMockObject):
                 "Accuracy": data["Accuracy"],
             },
             [],
+            mock_class=GeoClueLocation,
         )
 
         if old_path != "/":
