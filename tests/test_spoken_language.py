@@ -197,6 +197,33 @@ class TestSpokenLanguage:
     def test_version(self, portals, dbus_con):
         xdp.check_version(dbus_con, PORTAL, 1)
 
+    @pytest.mark.parametrize(
+        "xdp_app_info,granted",
+        [
+            (xdp.AppInfoFlatpak(entitlements_version=1), False),
+            (
+                xdp.AppInfoFlatpak(
+                    entitlements_version=1,
+                    entitlements=["org.freedesktop.portal.SpokenLanguage"],
+                ),
+                True,
+            ),
+        ],
+        indirect=["xdp_app_info"],
+    )
+    def test_requires_entitlement(self, portals, dbus_con, granted):
+        interface = xdp.get_portal_iface(dbus_con, PORTAL)
+        mock_intf = xdp.get_mock_iface(dbus_con)
+
+        if granted:
+            availability = interface.GetUseCaseAvailability("speech.transcribe", {})
+            assert _plain(availability) == (True, "available", "available")
+            assert len(mock_intf.GetMethodCalls("GetUseCaseAvailability")) == 1
+        else:
+            with _expect_dbus_error("org.freedesktop.portal.Error.NotAllowed"):
+                interface.GetUseCaseAvailability("speech.transcribe", {})
+            assert mock_intf.GetMethodCalls("GetUseCaseAvailability") == []
+
     @pytest.mark.parametrize("use_case", USE_CASES)
     def test_supported_availability(self, portals, dbus_con, xdp_app_info, use_case):
         interface = xdp.get_portal_iface(dbus_con, PORTAL)

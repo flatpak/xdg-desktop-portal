@@ -84,6 +84,8 @@ static const XdpEntitlementInfo xdp_entitlements[] =
     { .name = SECRET_ENTITLEMENT_NAME, .version = 1 },
   [XDP_ENTITLEMENT_SETTINGS] =
     { .name = SETTINGS_ENTITLEMENT_NAME, .version = 1 },
+  [XDP_ENTITLEMENT_SPOKEN_LANGUAGE] =
+    { .name = SPOKEN_LANGUAGE_ENTITLEMENT_NAME, .version = 1 },
   [XDP_ENTITLEMENT_TRASH] =
     { .name = TRASH_ENTITLEMENT_NAME, .version = 1 },
   [XDP_ENTITLEMENT_USB] =
