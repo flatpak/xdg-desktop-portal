@@ -254,6 +254,16 @@ handle_create_session (XdpDbusSpeech         *object,
   return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
+static void
+emit_error_response (XdpRequestDex *request, GError *error)
+{
+  g_auto (GVariantBuilder) request_data_builder = G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add (&request_data_builder, "{sv}", "error-message",
+                         g_variant_new_string (error->message));
+  xdp_request_dex_emit_response (request, XDG_DESKTOP_PORTAL_RESPONSE_OTHER,
+                                 g_variant_builder_end (&request_data_builder));
+}
+
 static gboolean
 handle_get_provider_details (XdpDbusSpeech         *object,
                              GDBusMethodInvocation *invocation,
@@ -301,9 +311,12 @@ handle_get_provider_details (XdpDbusSpeech         *object,
   xdp_dbus_speech_complete_get_provider_details (object, g_steal_pointer (&invocation),
                                                  xdp_request_dex_get_object_path (request));
 
-  if (!dex_await_boolean (check_speech_permission (speech, app_info, request, arg_parent_window), NULL))
+  if (!dex_await_boolean (check_speech_permission (speech, app_info, request, arg_parent_window), &error))
     {
-      xdp_request_dex_emit_response (request, XDG_DESKTOP_PORTAL_RESPONSE_CANCELLED, NULL);
+      if (error)
+        emit_error_response (request, error);
+      else
+        xdp_request_dex_emit_response (request, XDG_DESKTOP_PORTAL_RESPONSE_CANCELLED, NULL);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
@@ -311,20 +324,23 @@ handle_get_provider_details (XdpDbusSpeech         *object,
   if (provider)
     provider_name = dex_await_variant (xdp_speech_provider_get_name (provider), &error);
 
-  {
-    g_auto (GVariantBuilder) request_data_builder = G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+  if (error)
+    {
+      emit_error_response (request, error);
+    }
+  else
+    {
+      g_auto (GVariantBuilder) request_data_builder =
+          G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
 
-    if (provider_name)
-      g_variant_builder_add (&request_data_builder, "{sv}", "name", provider_name);
-    else if (error)
-      g_variant_builder_add (&request_data_builder, "{sv}", "error-message",
-                             g_variant_new_string (error->message));
+      if (provider_name)
+        g_variant_builder_add (&request_data_builder, "{sv}", "name", provider_name);
 
-    xdp_request_dex_emit_response (request,
-                                   provider_name ? XDG_DESKTOP_PORTAL_RESPONSE_SUCCESS
-                                                 : XDG_DESKTOP_PORTAL_RESPONSE_OTHER,
-                                   g_variant_builder_end (&request_data_builder));
-  }
+      xdp_request_dex_emit_response (request,
+                                     provider_name ? XDG_DESKTOP_PORTAL_RESPONSE_SUCCESS
+                                                   : XDG_DESKTOP_PORTAL_RESPONSE_OTHER,
+                                     g_variant_builder_end (&request_data_builder));
+    }
 
   return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
@@ -373,27 +389,34 @@ handle_get_voices (XdpDbusSpeech         *object,
   xdp_dbus_speech_complete_get_voices (object, g_steal_pointer (&invocation),
                                        xdp_request_dex_get_object_path (request));
 
-  if (!dex_await_boolean (check_speech_permission (speech, app_info, request, arg_parent_window), NULL))
+  if (!dex_await_boolean (check_speech_permission (speech, app_info, request, arg_parent_window),
+                          &error))
     {
-      xdp_request_dex_emit_response (request, XDG_DESKTOP_PORTAL_RESPONSE_CANCELLED, NULL);
+      if (error)
+        emit_error_response (request, error);
+      else
+        xdp_request_dex_emit_response (request, XDG_DESKTOP_PORTAL_RESPONSE_CANCELLED, NULL);
+
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   {
-    g_auto (GVariantBuilder) request_data_builder = G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
     g_autoptr (GVariant) voices =
         dex_await_variant (xdp_speech_provider_store_get_voices (speech->provider_store), &error);
 
-    if (voices)
-      g_variant_builder_add (&request_data_builder, "{sv}", "voices", voices);
-    else if (error)
-      g_variant_builder_add (&request_data_builder, "{sv}", "error-message",
-                             g_variant_new_string (error->message));
-
-    xdp_request_dex_emit_response (request,
-                                   voices ? XDG_DESKTOP_PORTAL_RESPONSE_SUCCESS
-                                          : XDG_DESKTOP_PORTAL_RESPONSE_OTHER,
-                                   g_variant_builder_end (&request_data_builder));
+    if (error)
+      {
+        emit_error_response (request, error);
+      }
+    else
+      {
+        g_auto (GVariantBuilder) request_data_builder =
+            G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+        if (voices)
+          g_variant_builder_add (&request_data_builder, "{sv}", "voices", voices);
+        xdp_request_dex_emit_response (request, XDG_DESKTOP_PORTAL_RESPONSE_SUCCESS,
+                                       g_variant_builder_end (&request_data_builder));
+      }
   }
 
   return G_DBUS_METHOD_INVOCATION_HANDLED;
@@ -453,9 +476,12 @@ handle_synthesize (XdpDbusSpeech         *object,
   xdp_dbus_speech_complete_synthesize (object, g_steal_pointer (&invocation), fd_list,
                                        xdp_request_dex_get_object_path (request));
 
-  if (!dex_await_boolean (check_speech_permission (speech, app_info, request, arg_parent_window), NULL))
+  if (!dex_await_boolean (check_speech_permission (speech, app_info, request, arg_parent_window), &error))
     {
-      xdp_request_dex_emit_response (request, XDG_DESKTOP_PORTAL_RESPONSE_CANCELLED, NULL);
+      if (error)
+        emit_error_response (request, error);
+      else
+        xdp_request_dex_emit_response (request, XDG_DESKTOP_PORTAL_RESPONSE_CANCELLED, NULL);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
@@ -467,18 +493,12 @@ handle_synthesize (XdpDbusSpeech         *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  if (!dex_await (xdp_speech_provider_synthesize (provider,
-                                                   arg_pipe_fd, arg_text, arg_voice_id,
-                                                   arg_pitch, arg_rate, arg_is_ssml,
-                                                   arg_language, fd_list),
-                   &error))
+  if (!dex_await (xdp_speech_provider_synthesize (provider, arg_pipe_fd, arg_text, arg_voice_id,
+                                                  arg_pitch, arg_rate, arg_is_ssml, arg_language,
+                                                  fd_list),
+                  &error))
     {
-      g_auto (GVariantBuilder) builder = G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
-
-      g_variant_builder_add (&builder, "{sv}", "error-message",
-                             g_variant_new_string (error->message));
-      xdp_request_dex_emit_response (request, XDG_DESKTOP_PORTAL_RESPONSE_OTHER,
-                                     g_variant_builder_end (&builder));
+      emit_error_response (request, error);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
