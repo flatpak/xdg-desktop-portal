@@ -191,10 +191,19 @@ incs_xdg_desktop_portal = [
   include_directories('../document-portal'),
 ]
 
+xdg_desktop_portal_lib = static_library(
+  'xdg-desktop-portal',
+  xdg_desktop_portal_sources,
+  # Generated D-Bus sources define the same file-local helpers.
+  override_options: ['unity=off'],
+  dependencies: xdg_desktop_portal_deps,
+  include_directories: incs_xdg_desktop_portal,
+)
+
 xdg_desktop_portal = executable(
   'xdg-desktop-portal',
   'xdp-main.c',
-  xdg_desktop_portal_sources,
+  link_with: xdg_desktop_portal_lib,
   dependencies: xdg_desktop_portal_deps,
   include_directories: incs_xdg_desktop_portal,
   install: true,

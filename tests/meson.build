@@ -71,7 +71,7 @@ test_session_store = executable(
   'test-session-store',
   'test-session-store.c',
   portal_dbus_header,
-  objects: xdg_desktop_portal.extract_objects(xdg_desktop_portal_sources),
+  link_with: xdg_desktop_portal_lib,
   dependencies: xdg_desktop_portal_deps,
   include_directories: incs_xdg_desktop_portal,
 )
