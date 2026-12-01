@@ -281,7 +281,10 @@ handle_get_provider_details (XdpDbusSpeech         *object,
 
   request =
       dex_await_object (xdp_request_dex_new (speech->context, app_info,
-                                             G_DBUS_INTERFACE_SKELETON (object), NULL, arg_options),
+                                             G_DBUS_INTERFACE_SKELETON (object),
+                                             speech->access_impl ?
+                                               G_DBUS_PROXY (speech->access_impl) : NULL,
+                                             arg_options),
                         &error);
   if (!request)
     {
@@ -350,7 +353,10 @@ handle_get_voices (XdpDbusSpeech         *object,
 
   request =
       dex_await_object (xdp_request_dex_new (speech->context, app_info,
-                                             G_DBUS_INTERFACE_SKELETON (object), NULL, arg_options),
+                                             G_DBUS_INTERFACE_SKELETON (object),
+                                             speech->access_impl ?
+                                               G_DBUS_PROXY (speech->access_impl) : NULL,
+                                             arg_options),
                         &error);
   if (!request)
     {
@@ -427,7 +433,10 @@ handle_synthesize (XdpDbusSpeech         *object,
 
   request =
       dex_await_object (xdp_request_dex_new (speech->context, app_info,
-                                             G_DBUS_INTERFACE_SKELETON (object), NULL, arg_options),
+                                             G_DBUS_INTERFACE_SKELETON (object),
+                                             speech->access_impl ?
+                                               G_DBUS_PROXY (speech->access_impl) : NULL,
+                                             arg_options),
                         &error);
   if (!request)
     {
