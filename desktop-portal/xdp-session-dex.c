@@ -34,6 +34,59 @@ typedef struct _XdpSessionDex
   gboolean exported;
 } XdpSessionDex;
 
+/**
+ * XdpSessionDex:
+ *
+ * A future-based Session implementation.
+ *
+ * ## Lifecycle
+ *
+ * [ctor@SessionDex.new] creates the session. It validates the
+ * `session_handle_token` option, claims an object path for the
+ * session handle and, if an impl proxy is given, creates the impl
+ * session proxy first. The session is exported on the bus as soon
+ * as it is created; it does not wait for the impl session object
+ * to appear. If the caller has already disconnected, creation
+ * fails with `G_IO_ERROR_CANCELLED`.
+ *
+ * The session watches the app info registry and closes itself when
+ * the caller is removed.
+ *
+ * When an impl session exists, its `Closed` signal is watched and
+ * a close chain is set up that forwards `Close` to the impl once
+ * both the impl session has been discovered (via the `Created`
+ * signal or polling) and a close has been requested.
+ *
+ * [method@SessionDex.close] unexports the session and resolves the
+ * close promise.
+ *
+ * ## Close handling
+ *
+ * The `session-closed` signal is emitted when the session is closed
+ * by the client's `Close` method, by the impl's `Closed` signal, or
+ * when the caller's app info is removed. When the impl closes the
+ * session, the client is additionally notified with a D-Bus
+ * `Closed` signal.
+ *
+ * If the session is disposed without having been closed, dispose
+ * unexports the session and resolves the close and cancel promises.
+ * Unlike [type@RequestDex], no `Closed` signal is emitted to the
+ * client in that case. To keep a session alive across method calls,
+ * store it in a [type@SessionDexStore], which drops it when it
+ * closes.
+ *
+ * ## Usage pattern
+ *
+ * ```c
+ * session = dex_await_object (xdp_session_dex_new (...), &error);
+ * my_session = my_session_new (session);
+ * xdp_session_dex_store_take_session (store, my_session);
+ * xdp_dbus_foo_complete_create_session (object,
+ *                                       g_steal_pointer (&invocation),
+ *                                       xdp_session_dex_get_object_path (session));
+ * ```
+ */
+
 static void xdp_session_skeleton_iface_init (XdpDbusSessionIface *iface);
 
 G_DEFINE_FINAL_TYPE_WITH_CODE (XdpSessionDex,
@@ -515,6 +568,22 @@ xdp_session_dex_get_object_path (XdpSessionDex *session)
 {
   return xdp_object_path_claim_get_path (session->claim);
 }
+
+/**
+ * XdpSessionDexStore:
+ *
+ * A collection of sessions that keeps them alive and drops them when
+ * they close.
+ *
+ * Sessions can be stored as [type@SessionDex] objects directly, or as
+ * a wrapper struct that embeds one. Wrappers are registered by giving
+ * the offset of the embedded session, see
+ * xdp_session_dex_store_new_wrapped().
+ *
+ * Use [method@SessionDexStore.lookup_session] to resolve a session
+ * handle from a method call. Lookup is scoped to the app info of the
+ * caller; handles belonging to other apps are not found.
+ */
 
 typedef struct _XdpSessionDexStore
 {
