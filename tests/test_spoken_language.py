@@ -6,6 +6,7 @@
 import fcntl
 import json
 import os
+import signal
 import socket
 import threading
 import xml.etree.ElementTree as ET
@@ -32,8 +33,13 @@ _session_tokens = count()
 
 
 @pytest.fixture
-def xdp_overwrite_env():
-    return {"XDG_DESKTOP_PORTAL_ENABLE_EXPERIMENTAL": "SpokenLanguage1"}
+def xdp_overwrite_env(create_test_dirs, request):
+    return {
+        "XDG_DESKTOP_PORTAL_ENABLE_EXPERIMENTAL": getattr(
+            request, "param", "SpokenLanguage1"
+        ),
+        "AILERON_RUNTIME_DIR": os.environ["XDG_RUNTIME_DIR"],
+    }
 
 
 @pytest.fixture
@@ -207,7 +213,7 @@ def _call_as_session_owner(portal, request, method, **kwargs):
 
 
 class TestSpokenLanguage:
-    @pytest.mark.parametrize("xdp_overwrite_env", [{}])
+    @pytest.mark.parametrize("xdp_overwrite_env", [""], indirect=True)
     def test_disabled_without_opt_in(self, portals, dbus_con):
         desktop = xdp.get_xdp_dbus_object(dbus_con)
         xml = desktop.Introspect(dbus_interface="org.freedesktop.DBus.Introspectable")
@@ -696,13 +702,17 @@ class TestSpokenLanguage:
         assert response.results["error_name"] == "org.freedesktop.DBus.Error.Failed"
 
     def test_retry_failed_session_close(self, daemon, portals, dbus_con):
-        _, session, _, _ = _create_session(
+        speech, session, _, _ = _create_session(
             dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
         )
         daemon.failure = {"error": "org.varlink.service.MethodNotImplemented"}
         with _expect_dbus_error("org.freedesktop.DBus.Error.Failed"):
             session.session_interface.Close()
         daemon.failure = None
+        response = xdp.Request(dbus_con, speech).call(
+            "Prewarm", session_handle=session.handle, options={}
+        )
+        assert response is not None and response.response == 0
         session.session_interface.Close()
         assert daemon.calls["EndSession"] == [{"session_id": "private-id"}] * 2
 
@@ -727,7 +737,62 @@ class TestSpokenLanguage:
             )
         assert not daemon.calls.get("Prewarm")
 
-    def test_spoken_language_stream_transcribe(self, daemon, portals, dbus_con):
+    def test_shutdown_drains_established_sessions(
+        self, daemon, portals, dbus_con, xdg_desktop_portal
+    ):
+        for _ in range(6):
+            _create_session(dbus_con, SPOKEN_LANGUAGE, "speech.transcribe")
+        daemon.stall = "EndSession"
+        xdg_desktop_portal.send_signal(signal.SIGHUP)
+        try:
+            xdp.wait_for(lambda: len(daemon.calls["EndSession"]) == 4)
+        finally:
+            daemon.release.set()
+        xdg_desktop_portal.communicate(timeout=10)
+        assert xdg_desktop_portal.returncode == 0
+        assert sorted(call["session_id"] for call in daemon.calls["EndSession"]) == [
+            "private-2",
+            "private-3",
+            "private-4",
+            "private-5",
+            "private-6",
+            "private-id",
+        ]
+
+    def test_close_stalled_prewarm(self, daemon, portals, dbus_con):
+        interface, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
+        )
+        daemon.stall = "Prewarm"
+        request = xdp.Request(dbus_con, interface)
+        with _close_when(request, lambda: bool(daemon.calls["Prewarm"])):
+            assert (
+                request.call("Prewarm", session_handle=session.handle, options={})
+                is None
+            )
+        xdp.wait_for(lambda: bool(daemon.calls["EndSession"]) and session.closed)
+        with _expect_dbus_error(ACCESS_DENIED):
+            interface.StreamSynthesize(session.handle, "test", {})
+        assert not daemon.calls["StreamSynthesize"]
+
+    def test_disconnect_before_stream_reply(self, daemon, portals, dbus_con):
+        interface, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
+        )
+        replies = daemon.replies
+        daemon.replies = lambda method, params: (
+            iter(()) if method == "StreamSynthesize" else replies(method, params)
+        )
+        response = xdp.Request(dbus_con, interface).call(
+            "StreamSynthesize", session_handle=session.handle, text="test", options={}
+        )
+        assert response is not None and response.response == 2
+        assert "Daemon closed before its final reply" in response.results["error"]
+
+    @pytest.mark.parametrize("presealed", [False, True])
+    def test_spoken_language_stream_transcribe(
+        self, daemon, portals, dbus_con, presealed
+    ):
         interface, session, _, _ = _create_session(
             dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
         )
@@ -740,6 +805,10 @@ class TestSpokenLanguage:
         ) as signals:
             fd = _new_memfd("speech-audio", audio)
             try:
+                if presealed:
+                    fcntl.fcntl(
+                        fd, fcntl.F_ADD_SEALS, REQUIRED_SEALS | fcntl.F_SEAL_SEAL
+                    )
                 request = xdp.Request(dbus_con, interface)
                 response = _call_as_session_owner(
                     SPOKEN_LANGUAGE,

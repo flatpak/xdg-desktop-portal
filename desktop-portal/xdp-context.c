@@ -189,11 +189,12 @@ xdp_context_dispose (GObject *object)
 
   if (context->connection != NULL)
     {
-      g_autoptr(GError) error = NULL;
-
-      if (!g_dbus_connection_flush_sync (context->connection, NULL, &error))
-        g_debug ("Failed to flush portal connection during shutdown: %s",
-                 error->message);
+      static const DexAsyncPairInfo flush =
+        DEX_ASYNC_PAIR_INFO_BOOLEAN (g_dbus_connection_flush, g_dbus_connection_flush_finish);
+      g_autoptr(DexFuture) flushed = dex_future_first (
+        dex_async_pair_new (context->connection, &flush), dex_timeout_new_seconds (1), NULL);
+      while (dex_future_is_pending (flushed))
+        g_main_context_iteration (NULL, TRUE);
     }
 
   g_clear_object (&context->portal_config);

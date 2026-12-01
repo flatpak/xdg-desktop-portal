@@ -156,8 +156,7 @@ model_varlink_call (const char     *method,
   gboolean final = FALSE;
   /* A published /proc/self/fd number must not be recycled before the daemon
    * opens it. The first inference reply acknowledges consumption. Request.Close
-   * still sends CancelRequest independently while this fiber waits.
-   * Prewarm has no request number and retains its slot until the daemon replies. */
+   * still sends CancelRequest independently while this fiber waits. */
   DexFuture *interrupt = retain_until_reply ? NULL : cancelled;
 
   if (!conn || !send_request (g_io_stream_get_output_stream (G_IO_STREAM (conn)),

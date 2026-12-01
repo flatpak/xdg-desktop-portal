@@ -75,6 +75,17 @@ typedef struct {
 } ControlCall;
 
 static DexLimiter *control_workers;
+static unsigned pending_control_calls;
+static DexPromise *control_calls_drained;
+
+static DexFuture *
+control_call_finished (DexFuture *future, gpointer user_data)
+{
+  pending_control_calls--;
+  if (control_calls_drained && pending_control_calls == 0)
+    dex_promise_resolve_boolean (control_calls_drained, TRUE);
+  return NULL;
+}
 
 static void
 control_call_free (ControlCall *call)
@@ -135,13 +146,19 @@ control_call (gpointer data)
 static DexFuture *
 send_control (const char *method, const char *id, gint64 request_number)
 {
+  if (control_calls_drained)
+    return dex_future_new_reject (G_IO_ERROR, G_IO_ERROR_CLOSED, "Portal is shutting down");
   if (!control_workers)
     control_workers = dex_limiter_new (4);
   ControlCall *call = g_new0 (ControlCall, 1);
   call->request_number = request_number;
   call->method = g_strdup (method);
   call->session_id = g_strdup (id);
-  return dex_limiter_run (control_workers, NULL, 0, control_call, call, (GDestroyNotify) control_call_free);
+  pending_control_calls++;
+  DexFuture *future = dex_limiter_run (control_workers, NULL, 0, control_call, call,
+                                       (GDestroyNotify) control_call_free);
+  dex_future_disown (dex_future_finally (dex_ref (future), control_call_finished, NULL, NULL));
+  return future;
 }
 
 static DexFuture *
@@ -160,11 +177,17 @@ model_session_drain_control_calls (void)
 {
   if (control_workers == NULL)
     return;
-  g_autoptr(DexFuture) drained = dex_future_first (
-    dex_limiter_close_after_drain (control_workers), dex_timeout_new_seconds (5), NULL);
-  while (dex_future_is_pending (drained))
-    g_main_context_iteration (NULL, TRUE);
+  control_calls_drained = dex_promise_new ();
+  if (pending_control_calls)
+    {
+      g_autoptr(DexFuture) drained = dex_future_first (
+        dex_ref (DEX_FUTURE (control_calls_drained)), dex_timeout_new_seconds (5), NULL);
+      while (dex_future_is_pending (drained))
+        g_main_context_iteration (NULL, TRUE);
+    }
+  dex_limiter_close (control_workers);
   g_clear_pointer (&control_workers, dex_unref);
+  g_clear_pointer (&control_calls_drained, dex_unref);
 }
 
 static DexFuture *
@@ -188,6 +211,13 @@ end_session (ModelSession *session)
       dex_future_disown (end_session_call (session));
       g_clear_pointer (&session->daemon_id, g_free);
     }
+}
+
+static gboolean
+session_is_closing_or_closed (ModelSession *session)
+{
+  return xdp_session_dex_is_closed (session->session) ||
+         (session->ending && !dex_future_is_rejected (session->ending));
 }
 
 static gboolean
@@ -333,7 +363,7 @@ model_session_lookup (XdpSessionDexStore    *store,
   session = xdp_session_dex_store_lookup_session (store,
                                                   session_handle,
                                                   app_info);
-  if (session == NULL || session->ending || xdp_session_dex_is_closed (session->session))
+  if (session == NULL || session_is_closing_or_closed (session))
     {
       g_dbus_method_invocation_return_error (invocation,
                                              G_DBUS_ERROR,
@@ -1124,6 +1154,7 @@ model_request_run (ModelRequest *request, ModelSession *session, const char *met
   gboolean prewarming = g_str_equal (method, "Prewarm");
   gboolean prewarm_claimed = FALSE, synthesis_claimed = FALSE;
   unsigned *media_slot = NULL;
+  g_autoptr(DexFuture) prewarm_deadline = NULL;
   DexFuture *closed = DEX_FUTURE (request->closed);
   JsonNode *options = json_object_get_member (args, "options");
 
@@ -1173,7 +1204,7 @@ model_request_run (ModelRequest *request, ModelSession *session, const char *met
   if (!dex_await (dex_future_first (dex_ref (closed), dex_limiter_acquire (workers), NULL), &error))
     goto out;
   request->worker_slot = workers;
-  if (session->ending)
+  if (session_is_closing_or_closed (session))
     {
       g_set_error_literal (&error, G_IO_ERROR, G_IO_ERROR_CLOSED, "Session is closing");
       goto out;
@@ -1205,12 +1236,25 @@ model_request_run (ModelRequest *request, ModelSession *session, const char *met
       json_object_set_int_member (args, "request_number", ++session->last_request_number);
     }
   request->awaiting_unary_reply = prewarming;
-  if (!prewarming)
+  if (prewarming)
+    prewarm_deadline = dex_future_first (dex_ref (closed), dex_timeout_new_seconds (30), NULL);
+  else
     request->active_session = session;
   model_request_emit_signal (request, "ModelLoading",
     g_variant_new ("(oos)", model_request_get_handle (request), request->session_handle, "preparing model"));
-  model_stream_call (request, method, args, streaming, request->has_media || request->awaiting_unary_reply,
-                     closed, &error);
+  model_stream_call (request, method, args, streaming, request->has_media,
+                     prewarming ? prewarm_deadline : closed, &error);
+  /* Prewarm has no request number. If interrupted, retire its session
+   * before releasing the slot: the daemon may still be working on it. */
+  if (prewarming && error && !dex_future_is_pending (prewarm_deadline) &&
+      !xdp_session_dex_is_closed (session->session))
+    {
+      if (!request->closed_seen)
+        model_request_emit_error (request, error);
+      xdp_dbus_session_emit_closed (XDP_DBUS_SESSION (session->session),
+                                    g_variant_new_array (G_VARIANT_TYPE ("{sv}"), NULL, 0));
+      xdp_session_dex_close (session->session);
+    }
   request->awaiting_unary_reply = FALSE;
   request->active_session = NULL;
 
