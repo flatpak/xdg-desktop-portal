@@ -50,3 +50,6 @@ void xdp_session_dex_store_take_session (XdpSessionDexStore *store,
 gpointer xdp_session_dex_store_lookup_session (XdpSessionDexStore *store,
                                                const char         *session_handle,
                                                XdpAppInfo         *app_info);
+
+void xdp_session_dex_store_close_session (XdpSessionDexStore *store,
+                                          gpointer            session_wrapper);
