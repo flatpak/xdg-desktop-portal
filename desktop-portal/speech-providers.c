@@ -293,9 +293,8 @@ static DexFuture *
 xdp_speech_provider_init_proxy (XdpSpeechProvider *self)
 {
   return dex_future_first (
-      dex_scheduler_spawn (NULL, 0, init_provider_fiber, self, NULL),
-      dex_cancellable_new_from_cancellable (self->cancellable),
-      NULL);
+      dex_scheduler_spawn (NULL, 0, init_provider_fiber, g_object_ref (self), g_object_unref),
+      dex_cancellable_new_from_cancellable (self->cancellable), NULL);
 }
 
 static XdpSpeechProvider *
