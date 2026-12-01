@@ -109,6 +109,8 @@ xdg_desktop_portal_sources = files(
   'input-capture.c',
   'memory-monitor.c',
   'model-session.c',
+  'model-stream.c',
+  'model-varlink.c',
   'network-monitor.c',
   'notification.c',
   'open-uri.c',

@@ -4,7 +4,6 @@
 
 #pragma once
 
-#include <libdex.h>
 #include "xdp-types.h"
 
-DexFuture * init_spoken_language (gpointer user_data);
+void init_spoken_language (XdpContext *context);

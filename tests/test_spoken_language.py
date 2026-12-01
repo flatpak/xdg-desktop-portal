@@ -4,8 +4,10 @@
 # This file is formatted with Python Black
 
 import fcntl
+import json
 import os
-import signal
+import socket
+import threading
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from itertools import count
@@ -15,16 +17,16 @@ import pytest
 from gi.repository import GLib
 
 import tests.xdp_utils as xdp
+from tests.model_daemon import ModelDaemon
 
 BUS_NAME = "org.freedesktop.portal.Desktop"
-IMPL_BUS_NAME = "org.freedesktop.impl.portal.Test"
 DESKTOP_PATH = "/org/freedesktop/portal/desktop"
-MOCK_IFACE = "org.freedesktop.impl.portal.Mock"
-PORTAL = "experimental.SpokenLanguage1"
-USE_CASES = ("speech.transcribe", "speech.synthesize")
 INVALID_ARGUMENT = "org.freedesktop.portal.Error.InvalidArgument"
 ACCESS_DENIED = "org.freedesktop.DBus.Error.AccessDenied"
 REQUIRED_SEALS = fcntl.F_SEAL_GROW | fcntl.F_SEAL_WRITE | fcntl.F_SEAL_SHRINK
+
+SPOKEN_LANGUAGE = "experimental.SpokenLanguage1"
+USE_CASES = ("speech.transcribe", "speech.translate", "speech.synthesize")
 
 _session_tokens = count()
 
@@ -35,8 +37,19 @@ def xdp_overwrite_env():
 
 
 @pytest.fixture
-def required_templates():
-    return {"spokenlanguage": {}}
+def daemon(create_test_dirs):
+    path = os.path.join(os.environ["XDG_RUNTIME_DIR"], "aileron.socket")
+    with ModelDaemon(path) as server:
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}
+        )
+        thread.start()
+        try:
+            yield server
+        finally:
+            server.release.set()
+            server.shutdown()
+            thread.join()
 
 
 def _plain(value):
@@ -59,12 +72,6 @@ def _plain(value):
     if isinstance(value, str):
         return str(value)
     return value
-
-
-def _backend_args(mock_intf, method):
-    calls = mock_intf.GetMethodCalls(method)
-    assert len(calls) == 1
-    return calls[0][1]
 
 
 def _sender_token(bus):
@@ -103,12 +110,11 @@ def _create_session(
 
 
 def _close_session(session):
-    session.close()
-    xdp.wait_for(lambda: session.closed)
+    session.close(wait_for_impl=False)
 
 
 @contextmanager
-def _record_signals(bus, portal, names, *, backend=False):
+def _record_signals(bus, portal, names):
     received: dict[str, list[tuple[object, ...]]] = {name: [] for name in names}
     matches = []
 
@@ -121,11 +127,9 @@ def _record_signals(bus, portal, names, *, backend=False):
             bus.add_signal_receiver(
                 on_signal,
                 signal_name=name,
-                dbus_interface=MOCK_IFACE
-                if backend
-                else f"org.freedesktop.portal.{portal}",
+                dbus_interface=f"org.freedesktop.portal.{portal}",
                 path=DESKTOP_PATH,
-                bus_name=IMPL_BUS_NAME if backend else BUS_NAME,
+                bus_name=BUS_NAME,
             )
         )
 
@@ -146,7 +150,7 @@ def _payloads(events, request, session):
 
 
 def _assert_loading(events, request, session):
-    assert _payloads(events, request, session) == [("Loading model",)]
+    assert _payloads(events, request, session) == [("preparing model",)]
 
 
 @contextmanager
@@ -159,7 +163,7 @@ def _close_when(closable, ready):
             return GLib.SOURCE_CONTINUE
 
         closed = True
-        closable.close()
+        closable.close(wait_for_impl=False)
         return GLib.SOURCE_REMOVE
 
     source_id = GLib.timeout_add(1, close_when_ready)
@@ -170,10 +174,6 @@ def _close_when(closable, ready):
             GLib.source_remove(source_id)
 
 
-def _backend_called(mock_intf, method):
-    return bool(mock_intf.GetMethodCalls(method))
-
-
 def _new_memfd(name, contents):
     fd = os.memfd_create(name, os.MFD_ALLOW_SEALING)
     os.write(fd, contents)
@@ -181,15 +181,11 @@ def _new_memfd(name, contents):
     return fd
 
 
-def _assert_sealed_fd(unix_fd, contents):
-    fd = unix_fd.take()
-    try:
-        seals = fcntl.fcntl(fd, fcntl.F_GET_SEALS)
-        assert seals & REQUIRED_SEALS == REQUIRED_SEALS
-        os.lseek(fd, 0, os.SEEK_SET)
-        assert os.read(fd, len(contents) + 1) == contents
-    finally:
-        os.close(fd)
+def _assert_media(daemon, contents):
+    assert len(daemon.media) == 1
+    data, seals = daemon.media[0]
+    assert data == contents
+    assert seals & REQUIRED_SEALS == REQUIRED_SEALS
 
 
 @contextmanager
@@ -199,6 +195,17 @@ def _expect_dbus_error(name):
     assert excinfo.value.get_dbus_name() == name
 
 
+def _call_as_session_owner(portal, request, method, **kwargs):
+    other = _new_bus()
+    try:
+        foreign = xdp.get_portal_iface(other, portal)
+        with _expect_dbus_error(ACCESS_DENIED):
+            getattr(foreign, method)(*kwargs.values())
+    finally:
+        other.close()
+    return request.call(method, **kwargs)
+
+
 class TestSpokenLanguage:
     @pytest.mark.parametrize("xdp_overwrite_env", [{}])
     def test_disabled_without_opt_in(self, portals, dbus_con):
@@ -206,13 +213,13 @@ class TestSpokenLanguage:
         xml = desktop.Introspect(dbus_interface="org.freedesktop.DBus.Introspectable")
         assert (
             ET.fromstring(xml).find(
-                f"./interface[@name='org.freedesktop.portal.{PORTAL}']"
+                f"./interface[@name='org.freedesktop.portal.{SPOKEN_LANGUAGE}']"
             )
             is None
         )
 
     def test_version(self, portals, dbus_con):
-        xdp.check_version(dbus_con, PORTAL, 1)
+        xdp.check_version(dbus_con, SPOKEN_LANGUAGE, 1)
 
     @pytest.mark.parametrize(
         "xdp_app_info,granted",
@@ -230,35 +237,345 @@ class TestSpokenLanguage:
         ],
         indirect=["xdp_app_info"],
     )
-    def test_requires_entitlement(self, portals, dbus_con, granted):
-        interface = xdp.get_portal_iface(dbus_con, PORTAL)
-        mock_intf = xdp.get_mock_iface(dbus_con)
+    def test_requires_entitlement(self, daemon, portals, dbus_con, granted):
+        interface = xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
 
         if granted:
             availability = interface.GetUseCaseAvailability("speech.transcribe", {})
             assert _plain(availability) == (True, "available", "available")
-            assert len(mock_intf.GetMethodCalls("GetUseCaseAvailability")) == 1
+            assert len(daemon.calls["GetUseCaseAvailability"]) == 1
         else:
             with _expect_dbus_error("org.freedesktop.portal.Error.NotAllowed"):
                 interface.GetUseCaseAvailability("speech.transcribe", {})
-            assert mock_intf.GetMethodCalls("GetUseCaseAvailability") == []
+            assert daemon.calls["GetUseCaseAvailability"] == []
+
+    def test_cancel_before_daemon_opens_media(self, daemon, portals, dbus_con):
+        speech, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
+        )
+        speech, other, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
+        )
+        daemon.stall = "StreamTranscribe"
+        contents = b"first request's immutable media"
+        fd = _new_memfd("slow-reader", contents)
+        request = xdp.Request(dbus_con, speech)
+        try:
+            with _close_when(request, lambda: bool(daemon.calls["StreamTranscribe"])):
+                response = request.call(
+                    "StreamTranscribe",
+                    session_handle=session.handle,
+                    audio_fd=dbus.types.UnixFd(fd),
+                    options={},
+                )
+            assert response is None
+        finally:
+            os.close(fd)
+        xdp.wait_for(
+            lambda: (
+                daemon.calls["CancelRequest"]
+                == [{"session_id": "private-id", "request_number": 1}]
+            )
+        )
+        response = xdp.Request(dbus_con, speech).call(
+            "StreamSynthesize",
+            session_handle=other.handle,
+            text="another session",
+            options={},
+        )
+        assert response is not None
+        assert response.response == 0
+        daemon.release.set()
+        xdp.wait_for(lambda: bool(daemon.media))
+        _assert_media(daemon, contents)
+
+    def test_cancel_at_media_capacity(self, daemon, portals, dbus_con):
+        speech = xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
+        sessions = [
+            _create_session(dbus_con, SPOKEN_LANGUAGE, "speech.transcribe")[1]
+            for _ in range(16)
+        ]
+        speech, other, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
+        )
+        daemon.stall = "StreamTranscribe"
+        fd = _new_memfd("saturated", b"audio")
+        try:
+            handles = [
+                speech.StreamTranscribe(session.handle, dbus.types.UnixFd(fd), {})
+                for session in sessions
+            ]
+            xdp.wait_for(lambda: len(daemon.calls["StreamTranscribe"]) == 16)
+            dbus_con.get_object(BUS_NAME, handles[0]).Close(
+                dbus_interface="org.freedesktop.portal.Request"
+            )
+            xdp.wait_for(lambda: bool(daemon.calls["CancelRequest"]))
+            response = xdp.Request(dbus_con, speech).call(
+                "StreamSynthesize",
+                session_handle=other.handle,
+                text="available",
+                options={},
+            )
+            assert response is not None
+            assert response.response == 0
+        finally:
+            daemon.release.set()
+            os.close(fd)
+        xdp.wait_for(lambda: len(daemon.media) == 16)
+
+    def test_queued_media_bound(self, daemon, portals, dbus_con):
+        speech, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
+        )
+        daemon.stall = "StreamTranscribe"
+        fd = _new_memfd("queued", b"audio")
+        try:
+            for _ in range(16):
+                speech.StreamTranscribe(session.handle, dbus.types.UnixFd(fd), {})
+            response = xdp.Request(dbus_con, speech).call(
+                "StreamTranscribe",
+                session_handle=session.handle,
+                audio_fd=dbus.types.UnixFd(fd),
+                options={},
+            )
+            assert response is not None
+            assert response.response == 2
+            assert response.results["error_name"] == "org.freedesktop.DBus.Error.Failed"
+            assert len(daemon.calls["StreamTranscribe"]) == 1
+            daemon.release.set()
+            xdp.wait_for(lambda: len(daemon.media) == 16)
+        finally:
+            os.close(fd)
+
+    def test_prewarm_overload(self, daemon, portals, dbus_con):
+        sessions = [
+            _create_session(dbus_con, SPOKEN_LANGUAGE, "speech.synthesize")[1]
+            for _ in range(4)
+        ]
+        speech = xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
+        daemon.stall = "Prewarm"
+        for session in sessions:
+            speech.Prewarm(session.handle, {})
+        xdp.wait_for(lambda: len(daemon.calls["Prewarm"]) == 4)
+        response = xdp.Request(dbus_con, speech).call(
+            "Prewarm", session_handle=session.handle, options={}
+        )
+        assert response is not None
+        assert response.response == 2
+        assert response.results["error_name"] == "org.freedesktop.DBus.Error.Failed"
+        assert "aileron.Inference.ModelUnavailable" in response.results["error"]
+
+    @pytest.mark.parametrize(
+        "changed",
+        [
+            {"channels": 2},
+            {"audio_base64": "AA=="},
+            {"channels": 1.5},
+            {"sample_format": 42},
+            {"sample_rate": 24000.1},
+        ],
+    )
+    def test_invalid_synthesis_chunk(self, daemon, portals, dbus_con, changed):
+        speech, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
+        )
+        replies = daemon.replies
+
+        def invalid_chunk(method, params):
+            for index, reply in enumerate(replies(method, params)):
+                if method == "StreamSynthesize" and index == 1:
+                    reply["chunk"].update(changed)
+                yield reply
+
+        daemon.replies = invalid_chunk
+        response = xdp.Request(dbus_con, speech).call(
+            "StreamSynthesize", session_handle=session.handle, text="audio", options={}
+        )
+        assert response is not None
+        assert response.response == 2
+        assert response.results["error_name"] == "org.freedesktop.DBus.Error.Failed"
+        assert "aileron.Inference.GenerationFailed" in response.results["error"]
+        response = xdp.Request(dbus_con, speech).call(
+            "Prewarm", session_handle=session.handle, options={}
+        )
+        assert response is not None
+        assert response.response == 0
+
+    def test_overlapping_synthesis_error(self, daemon, portals, dbus_con):
+        speech, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
+        )
+        daemon.stall = "StreamSynthesize"
+        speech.StreamSynthesize(session.handle, "first", {})
+        xdp.wait_for(lambda: bool(daemon.calls["StreamSynthesize"]))
+        response = xdp.Request(dbus_con, speech).call(
+            "StreamSynthesize", session_handle=session.handle, text="second", options={}
+        )
+        assert response is not None
+        assert response.response == 2
+        assert response.results["error_name"] == "org.freedesktop.DBus.Error.Failed"
+        assert "aileron.Inference.InvalidInput" in response.results["error"]
+
+    def test_private_session_id_not_in_errors(self, daemon, portals, dbus_con):
+        speech, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
+        )
+        daemon.failure = {
+            "error": "aileron.Inference.SessionNotFound",
+            "parameters": {"session_id": "private-id"},
+        }
+        response = xdp.Request(dbus_con, speech).call(
+            "Prewarm", session_handle=session.handle, options={}
+        )
+        assert response is not None
+        assert response.response == 2
+        assert response.results["error_name"] == "org.freedesktop.DBus.Error.Failed"
+        assert "aileron.Inference.SessionNotFound" in response.results["error"]
+        assert "private-id" not in str(response.results)
 
     @pytest.mark.parametrize("use_case", USE_CASES)
-    def test_supported_availability(self, portals, dbus_con, xdp_app_info, use_case):
-        interface = xdp.get_portal_iface(dbus_con, PORTAL)
-        mock_intf = xdp.get_mock_iface(dbus_con)
+    def test_availability_uses_daemon_socket(self, portals, dbus_con, use_case):
+        interface = xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
+        with _expect_dbus_error("org.freedesktop.DBus.Error.Failed"):
+            interface.GetUseCaseAvailability(use_case, {})
+        path = os.path.join(os.environ["XDG_RUNTIME_DIR"], "aileron.socket")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(path)
+            listener.listen()
+            listener.settimeout(4)
+            calls = []
+
+            def serve():
+                for frames in (
+                    [b'{"parameters":'],
+                    [b'{"error":"aileron.Inference.ModelUnavailable"}\0'],
+                    [b"invalid json\0"],
+                    [
+                        b'{"parameters":{"availability":{"is_available":true,',
+                        b'"code":"available","reason":"socket reply"}}}\0',
+                    ],
+                ):
+                    conn, _ = listener.accept()
+                    with conn:
+                        conn.settimeout(4)
+                        data = bytearray()
+                        while not data.endswith(b"\0"):
+                            chunk = conn.recv(4096)
+                            if not chunk:
+                                return
+                            data.extend(chunk)
+                        calls.append(json.loads(data[:-1]))
+                        for frame in frames:
+                            conn.sendall(frame)
+
+            worker = threading.Thread(target=serve)
+            worker.start()
+            try:
+                with _expect_dbus_error("org.freedesktop.DBus.Error.Failed"):
+                    interface.GetUseCaseAvailability(use_case, {})
+                with _expect_dbus_error("org.freedesktop.DBus.Error.Failed"):
+                    interface.GetUseCaseAvailability(use_case, {})
+                response = xdp.Request(dbus_con, interface).call(
+                    "CreateSession",
+                    parent_window="",
+                    use_case=use_case,
+                    instructions="",
+                    options={},
+                )
+                assert response is not None
+                assert response.response == 2
+                assert (
+                    response.results["error_name"]
+                    == "org.freedesktop.DBus.Error.Failed"
+                )
+                assert tuple(interface.GetUseCaseAvailability(use_case, {})) == (
+                    True,
+                    "available",
+                    "socket reply",
+                )
+            finally:
+                worker.join()
+                os.unlink(path)
+            assert calls[0]["method"] == "aileron.Inference.GetUseCaseAvailability"
+            assert calls[0]["parameters"]["use_case"] == use_case
+
+    @pytest.mark.parametrize(
+        "choice,expected",
+        [("Allow", 0), ("Deny", 2), ("dismissed", 1), ("unavailable", 2)],
+    )
+    @pytest.mark.parametrize("use_case", USE_CASES)
+    def test_prompt_decision(
+        self, daemon, portals, dbus_con, xdp_bin_path, choice, expected, use_case
+    ):
+        if choice != "unavailable":
+            dialog = xdp_bin_path / "zenity"
+            dialog.write_text(
+                "#!/bin/sh\n"
+                + ("exit 1\n" if choice == "dismissed" else f"echo {choice}\n")
+            )
+            dialog.chmod(0o755)
+        daemon.prompt = True
+        response = xdp.Request(
+            dbus_con, xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
+        ).call(
+            "CreateSession",
+            parent_window="",
+            use_case=use_case,
+            instructions="",
+            options={},
+        )
+        assert response is not None
+        assert response.response == expected
+        if choice == "Deny":
+            assert response.results["error_name"] == ACCESS_DENIED
+        writes = daemon.calls["SetAppPermission"]
+        if choice in ("Allow", "Deny"):
+            assert [write["capability"] for write in writes] == [use_case]
+            assert [write["allowed"] for write in writes] == [choice == "Allow"]
+        else:
+            assert not writes
+        assert len(daemon.calls["CreateSession"]) == (2 if choice == "Allow" else 1)
+
+    def test_closed_prompt_owner_leaves_waiter_usable(
+        self, daemon, portals, dbus_con, xdp_bin_path, tmp_path
+    ):
+        daemon.prompt = True
+        marker = tmp_path / "prompt-open"
+        dialog = xdp_bin_path / "zenity"
+        dialog.write_text(
+            f'#!/bin/sh\nif [ ! -e "{marker}" ]; then : > "{marker}"; exec /bin/sleep 30; fi\necho Allow\n'
+        )
+        dialog.chmod(0o755)
+        interface = xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
+        owner = xdp.Request(dbus_con, interface)
+        interface.CreateSession(
+            "", "speech.transcribe", "", {"handle_token": owner.handle_token}
+        )
+        xdp.wait_for(lambda: marker.exists() or owner.response is not None)
+        assert marker.exists()
+        with _close_when(owner, lambda: len(daemon.calls["CreateSession"]) == 2):
+            _, waiter, _, _ = _create_session(
+                dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
+            )
+        assert len(daemon.calls["SetAppPermission"]) == 1
+        assert daemon.calls["SetAppPermission"][0]["allowed"]
+        _close_session(waiter)
+
+    @pytest.mark.parametrize("use_case", USE_CASES)
+    def test_supported_availability(
+        self, daemon, portals, dbus_con, xdp_app_info, use_case
+    ):
+        interface = xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
 
         availability = interface.GetUseCaseAvailability(use_case, {})
 
         assert _plain(availability) == (True, "available", "available")
-        assert _plain(_backend_args(mock_intf, "GetUseCaseAvailability")) == [
-            xdp_app_info.app_id,
-            use_case,
+        assert daemon.calls["GetUseCaseAvailability"] == [
+            {"app_id": xdp_app_info.app_id, "use_case": use_case}
         ]
 
-    def test_unsupported_availability_is_local(self, portals, dbus_con):
-        interface = xdp.get_portal_iface(dbus_con, PORTAL)
-        mock_intf = xdp.get_mock_iface(dbus_con)
+    def test_unsupported_availability_is_local(self, daemon, portals, dbus_con):
+        interface = xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
 
         availability = interface.GetUseCaseAvailability("speech.unknown", {})
 
@@ -266,11 +583,12 @@ class TestSpokenLanguage:
         assert available is False
         assert code == "unsupported_use_case"
         assert reason
-        assert mock_intf.GetMethodCalls("GetUseCaseAvailability") == []
+        assert not daemon.calls.get("GetUseCaseAvailability")
 
-    def test_create_session_rejects_unsupported_use_case(self, portals, dbus_con):
-        interface = xdp.get_portal_iface(dbus_con, PORTAL)
-        mock_intf = xdp.get_mock_iface(dbus_con)
+    def test_create_session_rejects_unsupported_use_case(
+        self, daemon, portals, dbus_con
+    ):
+        interface = xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
 
         with _expect_dbus_error(INVALID_ARGUMENT):
             interface.CreateSession(
@@ -280,19 +598,18 @@ class TestSpokenLanguage:
                 dbus.Dictionary({}, signature="sv"),
             )
 
-        assert mock_intf.GetMethodCalls("CreateSession") == []
+        assert not daemon.calls.get("CreateSession")
 
     @pytest.mark.parametrize("use_case", USE_CASES)
     def test_create_session_forwarding_and_close(
-        self, portals, dbus_con, xdp_app_info, use_case
+        self, daemon, portals, dbus_con, xdp_app_info, use_case
     ):
-        mock_intf = xdp.get_mock_iface(dbus_con)
         parent_window = "x11:1"
-        instructions = "Instructions for SpokenLanguage"
+        instructions = f"Instructions for {SPOKEN_LANGUAGE}"
 
-        _, session, request, token = _create_session(
+        _, session, _, token = _create_session(
             dbus_con,
-            PORTAL,
+            SPOKEN_LANGUAGE,
             use_case,
             parent_window=parent_window,
             instructions=instructions,
@@ -300,24 +617,22 @@ class TestSpokenLanguage:
 
         expected_session = f"{DESKTOP_PATH}/session/{_sender_token(dbus_con)}/{token}"
         assert str(session.handle) == expected_session
-        assert _plain(_backend_args(mock_intf, "CreateSession")) == [
-            request.handle,
-            expected_session,
-            xdp_app_info.app_id,
-            parent_window,
-            use_case,
-            instructions,
+        assert daemon.calls["CreateSession"] == [
+            {
+                "app_id": xdp_app_info.app_id,
+                "use_case": use_case,
+                "instructions": instructions,
+            }
         ]
 
         _close_session(session)
         assert session.closed
 
     @pytest.mark.parametrize("use_case", USE_CASES)
-    def test_prewarm_forwards_loading(self, portals, dbus_con, use_case):
-        interface, session, _, _ = _create_session(dbus_con, PORTAL, use_case)
-        mock_intf = xdp.get_mock_iface(dbus_con)
+    def test_prewarm_forwards_loading(self, daemon, portals, dbus_con, use_case):
+        interface, session, _, _ = _create_session(dbus_con, SPOKEN_LANGUAGE, use_case)
 
-        with _record_signals(dbus_con, PORTAL, ("ModelLoading",)) as signals:
+        with _record_signals(dbus_con, SPOKEN_LANGUAGE, ("ModelLoading",)) as signals:
             request = xdp.Request(dbus_con, interface)
             response = request.call(
                 "Prewarm",
@@ -327,23 +642,19 @@ class TestSpokenLanguage:
 
         assert response is not None
         assert response.response == 0
-        assert _plain(_backend_args(mock_intf, "Prewarm")) == [
-            request.handle,
-            str(session.handle),
-        ]
+        assert daemon.calls["Prewarm"] == [{"session_id": "private-id"}]
         _assert_loading(signals["ModelLoading"], request, session)
         _close_session(session)
 
-    def test_session_is_owned_by_calling_connection(self, portals, dbus_con):
+    def test_session_is_owned_by_calling_connection(self, daemon, portals, dbus_con):
         interface, session, _, _ = _create_session(
-            dbus_con, PORTAL, "speech.transcribe"
+            dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
         )
-        mock_intf = xdp.get_mock_iface(dbus_con)
         other_bus = _new_bus()
         other_bus.set_exit_on_disconnect(False)
 
         try:
-            other_interface = xdp.get_portal_iface(other_bus, PORTAL)
+            other_interface = xdp.get_portal_iface(other_bus, SPOKEN_LANGUAGE)
             with _expect_dbus_error(ACCESS_DENIED):
                 xdp.Request(other_bus, other_interface).call(
                     "Prewarm",
@@ -360,7 +671,7 @@ class TestSpokenLanguage:
         finally:
             other_bus.close()
 
-        assert mock_intf.GetMethodCalls("Prewarm") == []
+        assert not daemon.calls.get("Prewarm")
         response = xdp.Request(dbus_con, interface).call(
             "Prewarm",
             session_handle=session.handle,
@@ -370,50 +681,69 @@ class TestSpokenLanguage:
         assert response.response == 0
         _close_session(session)
 
-    def test_owner_disconnect_closes_session(self, portals, dbus_con):
-        mock_intf = xdp.get_mock_iface(dbus_con)
-        closed = []
-        match = dbus_con.add_signal_receiver(
-            lambda handle: closed.append(str(handle)),
-            signal_name="SessionClosed",
-            dbus_interface=MOCK_IFACE,
+    def test_create_session_without_daemon(self, daemon, portals, dbus_con):
+        os.unlink(daemon.server_address)
+        speech = xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
+        response = xdp.Request(dbus_con, speech).call(
+            "CreateSession",
+            parent_window="",
+            use_case="speech.synthesize",
+            instructions="",
+            options={},
         )
+        assert response is not None
+        assert response.response == 2
+        assert response.results["error_name"] == "org.freedesktop.DBus.Error.Failed"
+
+    def test_retry_failed_session_close(self, daemon, portals, dbus_con):
+        _, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
+        )
+        daemon.failure = {"error": "org.varlink.service.MethodNotImplemented"}
+        with _expect_dbus_error("org.freedesktop.DBus.Error.Failed"):
+            session.session_interface.Close()
+        daemon.failure = None
+        session.session_interface.Close()
+        assert daemon.calls["EndSession"] == [{"session_id": "private-id"}] * 2
+
+    def test_owner_disconnect_closes_session(self, daemon, portals, dbus_con):
         owner_bus = _new_bus()
         owner_bus.set_exit_on_disconnect(False)
+        _, session, _, _ = _create_session(
+            owner_bus, SPOKEN_LANGUAGE, "speech.transcribe"
+        )
+        session_handle = str(session.handle)
+        owner_bus.close()
+        xdp.wait_for(
+            lambda: daemon.calls["EndSession"] == [{"session_id": "private-id"}]
+        )
 
-        try:
-            _, session, _, _ = _create_session(owner_bus, PORTAL, "speech.transcribe")
-            session_handle = str(session.handle)
-            owner_bus.close()
-            xdp.wait_for(lambda: session_handle in closed)
-        finally:
-            match.remove()
-
-        interface = xdp.get_portal_iface(dbus_con, PORTAL)
+        speech = xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
         with _expect_dbus_error(ACCESS_DENIED):
-            xdp.Request(dbus_con, interface).call(
+            xdp.Request(dbus_con, speech).call(
                 "Prewarm",
                 session_handle=session_handle,
                 options={},
             )
-        assert mock_intf.GetMethodCalls("Prewarm") == []
+        assert not daemon.calls.get("Prewarm")
 
-    def test_spoken_language_stream_transcribe(self, portals, dbus_con):
+    def test_spoken_language_stream_transcribe(self, daemon, portals, dbus_con):
         interface, session, _, _ = _create_session(
-            dbus_con, PORTAL, "speech.transcribe"
+            dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
         )
-        mock_intf = xdp.get_mock_iface(dbus_con)
         audio = b"mock f32le audio"
 
         with _record_signals(
             dbus_con,
-            PORTAL,
+            SPOKEN_LANGUAGE,
             ("ModelLoading", "TranscriptionReceived"),
         ) as signals:
             fd = _new_memfd("speech-audio", audio)
             try:
                 request = xdp.Request(dbus_con, interface)
-                response = request.call(
+                response = _call_as_session_owner(
+                    SPOKEN_LANGUAGE,
+                    request,
                     "StreamTranscribe",
                     session_handle=session.handle,
                     audio_fd=dbus.types.UnixFd(fd),
@@ -427,10 +757,11 @@ class TestSpokenLanguage:
 
         assert response is not None
         assert response.response == 0
-        args = _backend_args(mock_intf, "StreamTranscribe")
-        assert _plain(args[:2]) == [request.handle, str(session.handle)]
-        _assert_sealed_fd(args[2], audio)
-        assert _plain(args[3]) == ("de", "background")
+        _assert_media(daemon, audio)
+        assert daemon.calls["StreamTranscribe"][0]["options"] == {
+            "source_language_hint": "de",
+            "execution_mode": "background",
+        }
         _assert_loading(signals["ModelLoading"], request, session)
         assert _payloads(signals["TranscriptionReceived"], request, session) == [
             ("hello", False),
@@ -438,17 +769,18 @@ class TestSpokenLanguage:
         ]
         _close_session(session)
 
-    def test_spoken_language_stream_synthesize(self, portals, dbus_con):
+    def test_spoken_language_stream_synthesize(self, daemon, portals, dbus_con):
         interface, session, _, _ = _create_session(
-            dbus_con, PORTAL, "speech.synthesize"
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
         )
-        mock_intf = xdp.get_mock_iface(dbus_con)
 
         with _record_signals(
-            dbus_con, PORTAL, ("ModelLoading", "AudioReceived")
+            dbus_con, SPOKEN_LANGUAGE, ("ModelLoading", "AudioReceived")
         ) as signals:
             request = xdp.Request(dbus_con, interface)
-            response = request.call(
+            response = _call_as_session_owner(
+                SPOKEN_LANGUAGE,
+                request,
                 "StreamSynthesize",
                 session_handle=session.handle,
                 text="Hello.",
@@ -461,11 +793,17 @@ class TestSpokenLanguage:
 
         assert response is not None
         assert response.response == 0
-        assert _plain(_backend_args(mock_intf, "StreamSynthesize")) == [
-            request.handle,
-            str(session.handle),
-            "Hello.",
-            ("voice-1", "en", "background"),
+        assert daemon.calls["StreamSynthesize"] == [
+            {
+                "session_id": "private-id",
+                "request_number": 1,
+                "text": "Hello.",
+                "options": {
+                    "voice_id": "voice-1",
+                    "language_hint": "en",
+                    "execution_mode": "background",
+                },
+            }
         ]
         _assert_loading(signals["ModelLoading"], request, session)
         assert _payloads(signals["AudioReceived"], request, session) == [
@@ -475,11 +813,56 @@ class TestSpokenLanguage:
         ]
         _close_session(session)
 
-    def test_synthesize_rejects_empty_text(self, portals, dbus_con):
+    def test_invalid_execution_mode(self, daemon, portals, dbus_con):
         interface, session, _, _ = _create_session(
-            dbus_con, PORTAL, "speech.synthesize"
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
         )
-        mock_intf = xdp.get_mock_iface(dbus_con)
+
+        with _expect_dbus_error(INVALID_ARGUMENT):
+            xdp.Request(dbus_con, interface).call(
+                "StreamSynthesize",
+                session_handle=session.handle,
+                text="text",
+                options={
+                    "execution_mode": dbus.String("batch", variant_level=1),
+                },
+            )
+
+        assert not daemon.calls.get("StreamSynthesize")
+        _close_session(session)
+
+    @pytest.mark.parametrize(
+        "text,options",
+        [
+            ("\u2003", {}),
+            ("a" * 16385, {}),
+            ("audio", {"voice_id": "é" * 65}),
+            ("audio", {"language_hint": "x" * 65}),
+        ],
+        ids=["blank", "long-text", "long-voice", "long-speech"],
+    )
+    def test_synthesis_input_failure(self, daemon, portals, dbus_con, text, options):
+        speech, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
+        )
+        with _record_signals(dbus_con, SPOKEN_LANGUAGE, ("ModelLoading",)) as signals:
+            response = xdp.Request(dbus_con, speech).call(
+                "StreamSynthesize",
+                session_handle=session.handle,
+                text=text,
+                options=dict(options),
+            )
+        assert response is not None
+        assert response.response == 2
+        assert response.results["error_name"] == "org.freedesktop.DBus.Error.Failed"
+        assert "aileron.Inference.InvalidInput" in response.results["error"]
+        assert not signals["ModelLoading"]
+        assert not daemon.calls["StreamSynthesize"]
+
+    def test_synthesize_rejects_empty_text(self, daemon, portals, dbus_con):
+        interface, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
+        )
 
         with _expect_dbus_error(INVALID_ARGUMENT):
             xdp.Request(dbus_con, interface).call(
@@ -489,166 +872,107 @@ class TestSpokenLanguage:
                 options={},
             )
 
-        assert mock_intf.GetMethodCalls("StreamSynthesize") == []
+        assert not daemon.calls.get("StreamSynthesize")
+        _close_session(session)
+
+    def test_stream_rejects_unsealable_file(self, daemon, portals, dbus_con, tmp_path):
+        interface, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
+        )
+        path = tmp_path / "audio.raw"
+        path.write_bytes(b"audio")
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            with _expect_dbus_error(INVALID_ARGUMENT):
+                xdp.Request(dbus_con, interface).call(
+                    "StreamTranscribe",
+                    session_handle=session.handle,
+                    audio_fd=dbus.types.UnixFd(fd),
+                    options={},
+                )
+        finally:
+            os.close(fd)
+
+        assert not daemon.calls.get("StreamTranscribe")
         _close_session(session)
 
     @pytest.mark.parametrize("use_case", USE_CASES)
-    @pytest.mark.parametrize(
-        "template_params,expected_response,error_name,error_message",
-        (
-            pytest.param(
-                {"spokenlanguage": {"response": 1}},
-                1,
-                "org.freedesktop.portal.Error.Cancelled",
-                "Cancelled by mock backend",
-                id="cancelled",
-            ),
-            pytest.param(
-                {"spokenlanguage": {"response": 2}},
-                2,
-                "org.freedesktop.portal.Error.Failed",
-                "Mock backend error",
-                id="failed",
-            ),
-        ),
-    )
-    def test_backend_error_response_mapping(
-        self,
-        portals,
-        dbus_con,
-        use_case,
-        expected_response,
-        error_name,
-        error_message,
-    ):
-        interface = xdp.get_portal_iface(dbus_con, PORTAL)
-        mock_intf = xdp.get_mock_iface(dbus_con)
-        session_closed = []
-        match = dbus_con.add_signal_receiver(
-            lambda handle: session_closed.append(str(handle)),
-            signal_name="SessionClosed",
-            dbus_interface=MOCK_IFACE,
+    def test_session_create_failure(self, daemon, portals, dbus_con, use_case):
+        daemon.failure = {
+            "error": "aileron.Inference.PermissionDenied",
+            "parameters": {},
+        }
+        response = xdp.Request(
+            dbus_con, xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
+        ).call(
+            "CreateSession",
+            parent_window="",
+            use_case=use_case,
+            instructions="",
+            options={},
         )
-        request = xdp.Request(dbus_con, interface)
+        assert response is not None
+        assert response.response == 2
+        assert response.results["error_name"] == ACCESS_DENIED
+        assert response.results["error"] == "Model permission denied"
+        assert not daemon.calls["EndSession"]
 
-        try:
+    def test_cancel_during_session_creation(self, daemon, portals, dbus_con):
+        daemon.stall = "CreateSession"
+        request = xdp.Request(dbus_con, xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE))
+        with _close_when(request, lambda: bool(daemon.calls["CreateSession"])):
             response = request.call(
                 "CreateSession",
                 parent_window="",
-                use_case=use_case,
+                use_case="speech.synthesize",
                 instructions="",
-                options={
-                    "session_handle_token": dbus.String(
-                        "error_session", variant_level=1
-                    ),
-                },
+                options={},
             )
-            backend_session = str(_backend_args(mock_intf, "CreateSession")[1])
-            xdp.wait_for(lambda: backend_session in session_closed)
-        finally:
-            match.remove()
-
-        assert response is not None
-        assert response.response == expected_response
-        assert _plain(response.results) == {
-            "error": error_message,
-            "error_name": error_name,
-        }
-        assert "GDBus.Error" not in str(response.results["error"])
-        assert error_name not in str(response.results["error"])
-
-    @pytest.mark.parametrize(
-        "template_params",
-        [{"spokenlanguage": {"expect-close": True}}],
-    )
-    def test_request_close_during_create_session(self, portals, dbus_con):
-        interface = xdp.get_portal_iface(dbus_con, PORTAL)
-        mock_intf = xdp.get_mock_iface(dbus_con)
-        request_closed = []
-        session_closed = []
-        request_match = dbus_con.add_signal_receiver(
-            lambda handle: request_closed.append(str(handle)),
-            signal_name="RequestClosed",
-            dbus_interface=MOCK_IFACE,
-        )
-        session_match = dbus_con.add_signal_receiver(
-            lambda handle: session_closed.append(str(handle)),
-            signal_name="SessionClosed",
-            dbus_interface=MOCK_IFACE,
-        )
-
-        request = xdp.Request(dbus_con, interface)
-        try:
-            with _close_when(
-                request, lambda: _backend_called(mock_intf, "CreateSession")
-            ):
-                response = request.call(
-                    "CreateSession",
-                    parent_window="",
-                    use_case="speech.transcribe",
-                    instructions="",
-                    options={
-                        "session_handle_token": dbus.String(
-                            "tentative_session", variant_level=1
-                        ),
-                    },
-                )
-            args = _backend_args(mock_intf, "CreateSession")
-            backend_session = str(args[1])
-            xdp.wait_for(lambda: backend_session in session_closed)
-        finally:
-            request_match.remove()
-            session_match.remove()
-
         assert response is None
-        assert request.response is None
-        assert request.closed
-        assert request_closed == [request.handle]
-        assert session_closed == [backend_session]
+        daemon.release.set()
+        xdp.wait_for(lambda: bool(daemon.calls["EndSession"]))
+        assert daemon.calls["EndSession"] == [{"session_id": "private-id"}]
 
-    @pytest.mark.parametrize(
-        "template_params",
-        [{"spokenlanguage": {"expect-close": True}}],
-    )
-    def test_shutdown_with_inflight_model_call(
-        self, portals, dbus_con, xdg_desktop_portal
-    ):
-        interface = xdp.get_portal_iface(dbus_con, PORTAL)
-        mock_intf = xdp.get_mock_iface(dbus_con)
+    def test_disconnect_during_session_creation(self, daemon, portals):
+        daemon.stall = "CreateSession"
+        owner = _new_bus()
+        owner.set_exit_on_disconnect(False)
+        interface = xdp.get_portal_iface(owner, SPOKEN_LANGUAGE)
+        interface.CreateSession(
+            "", "speech.synthesize", "", dbus.Dictionary({}, signature="sv")
+        )
+        xdp.wait_for(lambda: bool(daemon.calls["CreateSession"]))
+        owner.close()
+        daemon.release.set()
+        xdp.wait_for(lambda: bool(daemon.calls["EndSession"]))
+        assert daemon.calls["EndSession"] == [{"session_id": "private-id"}]
 
-        with _record_signals(
-            dbus_con, PORTAL, ("RequestClosed", "SessionClosed"), backend=True
-        ) as signals:
-            interface.CreateSession(
-                "",
-                "speech.transcribe",
-                "shutdown test",
-                dbus.Dictionary(
-                    {
-                        "handle_token": dbus.String(
-                            "shutdown_request", variant_level=1
-                        ),
-                        "session_handle_token": dbus.String(
-                            "shutdown_session", variant_level=1
-                        ),
-                    },
-                    signature="sv",
-                ),
-                reply_handler=lambda *_args: None,
-                error_handler=lambda *_args: None,
+    @pytest.mark.parametrize("close_session", [True, False])
+    def test_cancel_stalled_stream(self, daemon, portals, dbus_con, close_session):
+        interface, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
+        )
+        daemon.stall = "StreamSynthesize"
+        request = xdp.Request(dbus_con, interface)
+        with _close_when(
+            session if close_session else request,
+            lambda: bool(daemon.calls["StreamSynthesize"]),
+        ):
+            response = request.call(
+                "StreamSynthesize",
+                session_handle=session.handle,
+                text="test",
+                options={},
             )
-
-            xdp.wait_for(lambda: len(mock_intf.GetMethodCalls("CreateSession")) == 1)
-            backend_request, backend_session = _backend_args(
-                mock_intf, "CreateSession"
-            )[:2]
-            assert xdg_desktop_portal.poll() is None
-
-            xdg_desktop_portal.send_signal(signal.SIGHUP)
-            xdg_desktop_portal.communicate(timeout=10)
-
-            assert xdg_desktop_portal.returncode == 0
-            xdp.wait_for(lambda: signals["RequestClosed"] and signals["SessionClosed"])
-
-        assert signals["RequestClosed"] == [(backend_request,)]
-        assert signals["SessionClosed"] == [(backend_session,)]
+        if close_session:
+            assert response is not None
+            assert response.response == 1
+            xdp.wait_for(lambda: bool(daemon.calls["EndSession"]))
+        else:
+            assert response is None
+            xdp.wait_for(lambda: bool(daemon.calls["CancelRequest"]))
+            response = xdp.Request(dbus_con, interface).call(
+                "Prewarm", session_handle=session.handle, options={}
+            )
+            assert response is not None
+            assert response.response == 0

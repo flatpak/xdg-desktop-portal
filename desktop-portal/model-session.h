@@ -5,6 +5,7 @@
 #pragma once
 
 #include <gio/gunixfdlist.h>
+#include <json-glib/json-glib.h>
 
 #include "xdp-request-dex.h"
 #include "xdp-sealed-fd.h"
@@ -17,11 +18,11 @@ G_DECLARE_FINAL_TYPE (ModelSession,
                       GObject)
 
 XdpSessionDexStore * model_session_store_new (void);
+void model_session_drain_control_calls (void);
 
 ModelSession * model_session_create (XdpContext             *context,
                                      XdpAppInfo             *app_info,
                                      GDBusInterfaceSkeleton *portal,
-                                     GDBusProxy             *impl,
                                      const char             *use_case,
                                      GVariant               *options,
                                      GError                **error);
@@ -37,9 +38,7 @@ gboolean model_use_case_is_supported (const char         *use_case,
 
 GVariant * model_unsupported_use_case_availability (const char *use_case);
 
-GVariant * model_get_use_case_availability (GDBusProxy  *impl,
-                                             const char  *interface_name,
-                                             const char  *app_id,
+GVariant * model_get_use_case_availability (const char  *app_id,
                                              const char  *use_case,
                                              GError     **error);
 
@@ -61,25 +60,19 @@ gboolean model_availability_options_validate (GVariant  *options,
 gboolean model_prewarm_options_validate (GVariant  *options,
                                           GError   **error);
 
-GVariant * model_speech_options_from_vardict (GVariant  *options,
+JsonObject * model_speech_options_from_vardict (GVariant  *options,
                                                GError   **error);
 
-GVariant * model_synthesis_options_from_vardict (GVariant  *options,
+JsonObject * model_synthesis_options_from_vardict (GVariant  *options,
                                                   GError   **error);
 
-gboolean model_seal_fd (GVariant      *handle,
-                        GUnixFDList   *fd_list,
-                        GVariant     **sealed_handle_out,
-                        GUnixFDList  **sealed_fd_list_out,
-                        XdpSealedFd  **sealed_fd_out,
-                        GError       **error);
+XdpSealedFd *model_seal_fd (GVariant *handle, GUnixFDList *fd_list, GError **error);
 
 typedef struct _ModelRequest ModelRequest;
 
 ModelRequest * model_request_new (XdpContext             *context,
                                   XdpAppInfo             *app_info,
                                   GDBusInterfaceSkeleton *portal,
-                                  GDBusProxy             *impl,
                                   XdpSessionDex          *session,
                                   GVariant               *options,
                                   GError                **error);
@@ -92,31 +85,19 @@ const char * model_request_get_handle (ModelRequest *request);
 
 const char * model_request_get_session_handle (ModelRequest *request);
 
-gboolean model_request_matches (ModelRequest *request,
-                                const char   *request_handle,
-                                const char   *session_handle);
-
-void model_request_connect_signal (ModelRequest *request,
-                                   const char   *detailed_signal,
-                                   GCallback     callback);
-
-void model_request_connect_loading (ModelRequest *request);
-
 void model_request_emit_signal (ModelRequest *request,
                                 const char   *signal_name,
                                 GVariant     *parameters);
 
-void model_request_mark_terminal (ModelRequest *request);
-void model_request_take_sealed_fd (ModelRequest *request,
-                                   XdpSealedFd  *sealed_fd,
-                                   GUnixFDList  *sealed_fd_list);
+gboolean model_request_flush (ModelRequest *request, GError **error);
 
-gboolean model_request_await_call (ModelRequest *request,
-                                   DexFuture    *call_future);
-
-void model_request_finish (ModelRequest *request,
-                           DexFuture    *call_future,
-                           gboolean      wait_for_terminal);
+void model_request_emit_error (ModelRequest *request,
+                               GError       *error);
 
 gboolean model_request_emit_session_response (ModelRequest  *request,
                                                XdpSessionDex *session);
+
+gboolean model_session_open (ModelSession *session, ModelRequest *request,
+                             const char *parent_window, const char *instructions);
+
+void model_request_set_media_path (ModelRequest *request, JsonObject *args, const char *name, XdpSealedFd *fd);

@@ -10,11 +10,10 @@
 #include <gio/gunixfdlist.h>
 
 #include "model-session.h"
+#include "model-stream.h"
 #include "xdp-app-info.h"
 #include "xdp-context.h"
 #include "xdp-dbus-experimental.h"
-#include "xdp-impl-dbus-experimental.h"
-#include "xdp-portal-config.h"
 #include "xdp-utils.h"
 
 typedef struct _SpokenLanguage SpokenLanguage;
@@ -25,7 +24,6 @@ struct _SpokenLanguage
   XdpDbusSpokenLanguage1Skeleton parent_instance;
 
   XdpContext *context;
-  XdpDbusImplSpokenLanguage1 *impl;
   XdpSessionDexStore *sessions;
 };
 
@@ -62,65 +60,12 @@ static const char * const spoken_language_synthesize_use_cases[] = {
   NULL,
 };
 
-static void
-forward_transcription_received (XdpDbusImplSpokenLanguage1 *impl G_GNUC_UNUSED,
-                                const char                 *request_handle,
-                                const char                 *session_handle,
-                                const char                 *text,
-                                gboolean                   done,
-                                ModelRequest               *request)
-{
-  if (!model_request_matches (request, request_handle, session_handle))
-    return;
-
-  model_request_emit_signal (request,
-                             "TranscriptionReceived",
-                             g_variant_new ("(oosb)",
-                                            request_handle,
-                                            session_handle,
-                                            text,
-                                            done));
-
-  if (done)
-    model_request_mark_terminal (request);
-}
-
-static void
-forward_audio_received (XdpDbusImplSpokenLanguage1 *impl G_GNUC_UNUSED,
-                        const char                 *request_handle,
-                        const char                 *session_handle,
-                        GVariant                   *audio,
-                        guint                      sample_rate,
-                        guint                      channels,
-                        const char                 *sample_format,
-                        gboolean                   done,
-                        ModelRequest               *request)
-{
-  if (!model_request_matches (request, request_handle, session_handle))
-    return;
-
-  model_request_emit_signal (request,
-                             "AudioReceived",
-                             g_variant_new ("(oo@ayuusb)",
-                                            request_handle,
-                                            session_handle,
-                                            audio,
-                                            sample_rate,
-                                            channels,
-                                            sample_format,
-                                            done));
-
-  if (done)
-    model_request_mark_terminal (request);
-}
-
 static gboolean
 handle_spoken_language_get_use_case_availability (XdpDbusSpokenLanguage1 *object,
                                                   GDBusMethodInvocation  *invocation,
                                                   const char             *arg_use_case,
                                                   GVariant               *arg_options)
 {
-  SpokenLanguage *spoken_language = (SpokenLanguage *) object;
   XdpAppInfo *app_info = xdp_invocation_get_app_info (invocation);
   g_autoptr(GVariant) availability = NULL;
   g_autoptr(GError) error = NULL;
@@ -143,8 +88,6 @@ handle_spoken_language_get_use_case_availability (XdpDbusSpokenLanguage1 *object
     }
 
   availability = model_get_use_case_availability (
-    G_DBUS_PROXY (spoken_language->impl),
-    SPOKEN_LANGUAGE_DBUS_IMPL_IFACE,
     xdp_app_info_get_id (app_info),
     arg_use_case,
     &error);
@@ -175,7 +118,6 @@ handle_spoken_language_create_session (XdpDbusSpokenLanguage1 *object,
   g_autoptr(ModelRequest) request = NULL;
   g_autoptr(GError) error = NULL;
   XdpSessionDex *session_dex;
-  DexFuture *call_future;
 
   if (!model_validate_use_case_for_session (invocation,
                                             arg_use_case,
@@ -191,7 +133,6 @@ handle_spoken_language_create_session (XdpDbusSpokenLanguage1 *object,
   session = model_session_create (spoken_language->context,
                                    app_info,
                                    G_DBUS_INTERFACE_SKELETON (spoken_language),
-                                   G_DBUS_PROXY (spoken_language->impl),
                                   arg_use_case,
                                   arg_options,
                                   &error);
@@ -205,7 +146,6 @@ handle_spoken_language_create_session (XdpDbusSpokenLanguage1 *object,
   request = model_request_new (spoken_language->context,
                                app_info,
                                G_DBUS_INTERFACE_SKELETON (spoken_language),
-                               G_DBUS_PROXY (spoken_language->impl),
                                session_dex,
                                arg_options,
                                &error);
@@ -215,20 +155,12 @@ handle_spoken_language_create_session (XdpDbusSpokenLanguage1 *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  call_future = xdp_dbus_impl_spoken_language1_call_create_session_future (
-    spoken_language->impl,
-    model_request_get_handle (request),
-    model_request_get_session_handle (request),
-    xdp_app_info_get_id (app_info),
-    arg_parent_window,
-    arg_use_case,
-    arg_instructions);
   xdp_dbus_spoken_language1_complete_create_session (
     object,
     invocation,
     model_request_get_handle (request));
 
-  if (!model_request_await_call (request, call_future))
+  if (!model_session_open (session, request, arg_parent_window, arg_instructions))
     return G_DBUS_METHOD_INVOCATION_HANDLED;
 
   if (model_request_emit_session_response (request, session_dex))
@@ -249,7 +181,6 @@ handle_spoken_language_prewarm (XdpDbusSpokenLanguage1 *object,
   g_autoptr(ModelSession) session = NULL;
   g_autoptr(ModelRequest) request = NULL;
   g_autoptr(GError) error = NULL;
-  DexFuture *call_future;
 
   session = model_session_lookup (spoken_language->sessions,
                                   invocation,
@@ -266,7 +197,6 @@ handle_spoken_language_prewarm (XdpDbusSpokenLanguage1 *object,
   request = model_request_new (spoken_language->context,
                                app_info,
                                G_DBUS_INTERFACE_SKELETON (spoken_language),
-                               G_DBUS_PROXY (spoken_language->impl),
                                model_session_get_session (session),
                                arg_options,
                                &error);
@@ -276,16 +206,12 @@ handle_spoken_language_prewarm (XdpDbusSpokenLanguage1 *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  model_request_connect_loading (request);
-  call_future = xdp_dbus_impl_spoken_language1_call_prewarm_future (
-    spoken_language->impl,
-    model_request_get_handle (request),
-    model_request_get_session_handle (request));
+  g_autoptr(JsonObject) args = json_object_new ();
   xdp_dbus_spoken_language1_complete_prewarm (
     object,
     invocation,
     model_request_get_handle (request));
-  model_request_finish (request, call_future, FALSE);
+  model_request_run (request, session, "Prewarm", args);
 
   return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
@@ -302,12 +228,9 @@ handle_spoken_language_stream_transcribe (XdpDbusSpokenLanguage1 *object,
   XdpAppInfo *app_info = xdp_invocation_get_app_info (invocation);
   g_autoptr(ModelSession) session = NULL;
   g_autoptr(ModelRequest) request = NULL;
-  g_autoptr(GVariant) options = NULL;
-  g_autoptr(GVariant) sealed_audio_fd = NULL;
-  g_autoptr(GUnixFDList) sealed_fd_list = NULL;
+  g_autoptr(JsonObject) options = NULL;
   g_autoptr(XdpSealedFd) sealed_audio = NULL;
   g_autoptr(GError) error = NULL;
-  DexFuture *call_future;
 
   session = model_session_lookup (spoken_language->sessions,
                                   invocation,
@@ -328,12 +251,8 @@ handle_spoken_language_stream_transcribe (XdpDbusSpokenLanguage1 *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  if (!model_seal_fd (arg_audio_fd,
-                      fd_list,
-                      &sealed_audio_fd,
-                      &sealed_fd_list,
-                      &sealed_audio,
-                      &error))
+  sealed_audio = model_seal_fd (arg_audio_fd, fd_list, &error);
+  if (!sealed_audio)
     {
       g_dbus_method_invocation_return_gerror (invocation, error);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
@@ -342,7 +261,6 @@ handle_spoken_language_stream_transcribe (XdpDbusSpokenLanguage1 *object,
   request = model_request_new (spoken_language->context,
                                app_info,
                                G_DBUS_INTERFACE_SKELETON (spoken_language),
-                               G_DBUS_PROXY (spoken_language->impl),
                                model_session_get_session (session),
                                arg_options,
                                &error);
@@ -352,28 +270,33 @@ handle_spoken_language_stream_transcribe (XdpDbusSpokenLanguage1 *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  model_request_connect_loading (request);
-  model_request_connect_signal (request,
-                                "transcription-received",
-                                G_CALLBACK (forward_transcription_received));
-  call_future = xdp_dbus_impl_spoken_language1_call_stream_transcribe_future (
-    spoken_language->impl,
-    model_request_get_handle (request),
-    model_request_get_session_handle (request),
-    sealed_audio_fd,
-    options,
-    sealed_fd_list);
-  model_request_take_sealed_fd (request,
-                                g_steal_pointer (&sealed_audio),
-                                g_steal_pointer (&sealed_fd_list));
+  g_autoptr(JsonObject) args = json_object_new ();
+  json_object_set_object_member (args, "options", g_steal_pointer (&options));
+  model_request_set_media_path (request, args, "audio_path", sealed_audio);
   xdp_dbus_spoken_language1_complete_stream_transcribe (
     object,
     invocation,
     NULL,
     model_request_get_handle (request));
-  model_request_finish (request, call_future, TRUE);
+  model_request_run (request, session, "StreamTranscribe", args);
 
   return G_DBUS_METHOD_INVOCATION_HANDLED;
+}
+
+static const char *
+synthesis_input_error (const char *text, JsonObject *options)
+{
+  if (strlen (text) > 16 * 1024)
+    return "aileron.Inference.InvalidInput: synthesis text exceeds 16384 UTF-8 bytes";
+  while (*text && g_unichar_isspace (g_utf8_get_char (text)))
+    text = g_utf8_next_char (text);
+  if (!*text)
+    return "aileron.Inference.InvalidInput: synthesis text must not be empty";
+  if (strlen (json_object_get_string_member (options, "voice_id")) > 128)
+    return "aileron.Inference.InvalidInput: voice ID exceeds 128 UTF-8 bytes";
+  if (strlen (json_object_get_string_member (options, "language_hint")) > 64)
+    return "aileron.Inference.InvalidInput: language hint exceeds 64 UTF-8 bytes";
+  return NULL;
 }
 
 static gboolean
@@ -387,9 +310,8 @@ handle_spoken_language_stream_synthesize (XdpDbusSpokenLanguage1 *object,
   XdpAppInfo *app_info = xdp_invocation_get_app_info (invocation);
   g_autoptr(ModelSession) session = NULL;
   g_autoptr(ModelRequest) request = NULL;
-  g_autoptr(GVariant) options = NULL;
+  g_autoptr(JsonObject) options = NULL;
   g_autoptr(GError) error = NULL;
-  DexFuture *call_future;
 
   session = model_session_lookup (spoken_language->sessions,
                                   invocation,
@@ -422,7 +344,6 @@ handle_spoken_language_stream_synthesize (XdpDbusSpokenLanguage1 *object,
   request = model_request_new (spoken_language->context,
                                app_info,
                                G_DBUS_INTERFACE_SKELETON (spoken_language),
-                               G_DBUS_PROXY (spoken_language->impl),
                                model_session_get_session (session),
                                arg_options,
                                &error);
@@ -432,21 +353,21 @@ handle_spoken_language_stream_synthesize (XdpDbusSpokenLanguage1 *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  model_request_connect_loading (request);
-  model_request_connect_signal (request,
-                                "audio-received",
-                                G_CALLBACK (forward_audio_received));
-  call_future = xdp_dbus_impl_spoken_language1_call_stream_synthesize_future (
-    spoken_language->impl,
-    model_request_get_handle (request),
-    model_request_get_session_handle (request),
-    arg_text,
-    options);
+  g_autoptr(JsonObject) args = json_object_new ();
   xdp_dbus_spoken_language1_complete_stream_synthesize (
     object,
     invocation,
     model_request_get_handle (request));
-  model_request_finish (request, call_future, TRUE);
+  const char *invalid = synthesis_input_error (arg_text, options);
+  if (invalid)
+    {
+      error = g_dbus_error_new_for_dbus_error ("org.freedesktop.DBus.Error.Failed", invalid);
+      model_request_emit_error (request, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
+  json_object_set_object_member (args, "options", g_steal_pointer (&options));
+  json_object_set_string_member (args, "text", arg_text);
+  model_request_run (request, session, "StreamSynthesize", args);
 
   return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
@@ -467,7 +388,6 @@ spoken_language_dispose (GObject *object)
   SpokenLanguage *spoken_language = (SpokenLanguage *) object;
 
   g_clear_object (&spoken_language->sessions);
-  g_clear_object (&spoken_language->impl);
 
   G_OBJECT_CLASS (spoken_language_parent_class)->dispose (object);
 }
@@ -486,57 +406,31 @@ spoken_language_class_init (SpokenLanguageClass *klass)
 }
 
 static SpokenLanguage *
-spoken_language_new (XdpContext                 *context,
-                     XdpDbusImplSpokenLanguage1 *impl)
+spoken_language_new (XdpContext *context)
 {
   SpokenLanguage *spoken_language;
 
   spoken_language = g_object_new (spoken_language_get_type (), NULL);
   spoken_language->context = context;
-  spoken_language->impl = g_object_ref (impl);
   spoken_language->sessions = model_session_store_new ();
 
-  g_dbus_proxy_set_default_timeout (G_DBUS_PROXY (spoken_language->impl), G_MAXINT);
   xdp_dbus_spoken_language1_set_version (XDP_DBUS_SPOKEN_LANGUAGE1 (spoken_language), 1);
 
   return spoken_language;
 }
 
-DexFuture *
-init_spoken_language (gpointer user_data)
+void
+init_spoken_language (XdpContext *context)
 {
-  XdpContext *context = XDP_CONTEXT (user_data);
   g_autoptr(SpokenLanguage) spoken_language = NULL;
-  GDBusConnection *connection = xdp_context_get_connection (context);
-  XdpPortalConfig *config = xdp_context_get_config (context);
-  XdpImplConfig *impl_config;
-  g_autoptr(XdpDbusImplSpokenLanguage1) impl = NULL;
-  g_autoptr(GError) error = NULL;
 
   if (!xdp_context_is_experimental_portal_enabled (context, "SpokenLanguage1"))
-    return dex_future_new_true ();
+    return;
 
-  impl_config = xdp_portal_config_find (config, SPOKEN_LANGUAGE_DBUS_IMPL_IFACE);
-  if (impl_config == NULL)
-    return dex_future_new_true ();
-
-  impl = dex_await_object (
-    xdp_dbus_impl_spoken_language1_proxy_new_future (connection,
-                                                     G_DBUS_PROXY_FLAGS_NONE,
-                                                     impl_config->dbus_name,
-                                                     DESKTOP_DBUS_PATH),
-    &error);
-  if (impl == NULL)
-    {
-      g_warning ("Failed to create SpokenLanguage proxy: %s", error->message);
-      return dex_future_new_false ();
-    }
-
-  spoken_language = spoken_language_new (context, impl);
+  spoken_language = spoken_language_new (context);
   xdp_context_take_and_export_portal (
     context,
     G_DBUS_INTERFACE_SKELETON (g_steal_pointer (&spoken_language)),
     XDP_ENTITLEMENT_SPOKEN_LANGUAGE,
     XDP_CONTEXT_EXPORT_FLAGS_RUN_IN_FIBER);
-  return dex_future_new_true ();
 }

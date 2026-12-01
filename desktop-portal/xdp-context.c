@@ -21,6 +21,7 @@
 #include "input-capture.h"
 #include "location.h"
 #include "memory-monitor.h"
+#include "model-session.h"
 #include "network-monitor.h"
 #include "notification.h"
 #include "open-uri.h"
@@ -183,6 +184,8 @@ xdp_context_dispose (GObject *object)
 
   while (g_main_context_iteration (NULL, FALSE))
     ;
+  /* Disposing the model session stores schedules EndSession calls. */
+  model_session_drain_control_calls ();
 
   if (context->connection != NULL)
     {
@@ -656,7 +659,7 @@ xdp_context_register (XdpContext       *context,
   init_wallpaper (context);
   init_portal_in_fiber (context, init_account);
   init_email (context);
-  init_portal_in_fiber (context, init_spoken_language);
+  init_spoken_language (context);
   init_portal_in_fiber (context, init_global_shortcuts);
   init_dynamic_launcher (context);
   init_screen_cast (context);

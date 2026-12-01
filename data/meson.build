@@ -80,7 +80,6 @@ portal_impl_sources = files(
 
 portal_experimental_impl_sources = files(
   'org.freedesktop.impl.portal.experimental.Credential.xml',
-  'org.freedesktop.impl.portal.experimental.SpokenLanguage1.xml',
 )
 
 background_monitor_sources = files(
