@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# SPDX-FileCopyrightText: Copyright © the xdg-desktop-portal contributors
+
+language: en-US
+
+reviews:
+  path_instructions:
+    - path: desktop-portal/**/*.c
+      instructions: |-
+        XdpRequestDex::dispose emits `Response` with
+        XDG_DESKTOP_PORTAL_RESPONSE_OTHER for exported, unanswered
+        requests. Requests are not stored anywhere else, so when the
+        handler's g_autoptr owns the last reference, an error path
+        that only logs and returns is correct — dispose notifies the
+        app. Verify a change does not retain the request beyond the
+        handler before dismissing a missing-Response finding.
