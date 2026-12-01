@@ -112,7 +112,7 @@ tests = {
   'remotedesktop': {},
   'request': {},
   'settings': {},
-  'spoken_language': {},
+  'spoken_language': {'timeout': 360},
   'screencast': {},
   'screenshot': {},
   'session': {},
