@@ -409,6 +409,7 @@ class TestSpeech:
         f = os.fdopen(readfd, "r")
         assert f.read(11) == "hello WORLD"
         f.close()
+        os.close(writefd)
 
         # Activating the provider should not cause a VoicesChanged signal
         assert "VoicesChanged" not in dbus_signal_reciever.recieved_portal_signals
