@@ -76,10 +76,8 @@ xdp_sealed_fd_new_take_memfd (int      memfd,
       return NULL;
     }
 
-  /* If the seal seal is set and some required seal is missing report EPERM error directly */
-  if ((seals & F_SEAL_SEAL) && (seals & REQUIRED_SEALS) != REQUIRED_SEALS)
-    saved_errno = EPERM;
-  else if (fcntl (fd, F_ADD_SEALS, REQUIRED_SEALS) == -1)
+  if ((seals & REQUIRED_SEALS) != REQUIRED_SEALS &&
+      fcntl (fd, F_ADD_SEALS, REQUIRED_SEALS) == -1)
     saved_errno = errno;
 
   if (saved_errno != -1)

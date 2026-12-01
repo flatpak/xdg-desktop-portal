@@ -4,11 +4,15 @@
 
 #include "config.h"
 
+#include <fcntl.h>
+#include <sys/mman.h>
+
 #include <glib.h>
 
 #include "xdp-app-info-host-private.h"
 #include "xdp-app-info-private.h"
 #include "xdp-app-info-snap-private.h"
+#include "xdp-sealed-fd.h"
 #include "xdp-utils.h"
 
 #define snap_parse_cgroup _xdp_app_info_snap_parse_cgroup_file
@@ -194,6 +198,42 @@ test_app_id_via_systemd_unit (void)
 }
 #endif /* HAVE_LIBSYSTEMD */
 
+static void
+test_take_memfd (void)
+{
+  const int required_seals = F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SHRINK;
+  g_autoptr(GError) error = NULL;
+  g_autoptr(XdpSealedFd) sealed_fd = NULL;
+  g_autofd int fd = -1;
+  int seals;
+
+  fd = memfd_create ("fully-sealed", MFD_ALLOW_SEALING);
+  g_assert_cmpint (fd, >=, 0);
+  g_assert_cmpint (fcntl (fd, F_ADD_SEALS, required_seals | F_SEAL_SEAL), ==, 0);
+  sealed_fd = xdp_sealed_fd_new_take_memfd (g_steal_fd (&fd), &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (sealed_fd);
+  g_clear_object (&sealed_fd);
+
+  fd = memfd_create ("partially-sealed", MFD_ALLOW_SEALING);
+  g_assert_cmpint (fd, >=, 0);
+  g_assert_cmpint (fcntl (fd, F_ADD_SEALS, F_SEAL_WRITE), ==, 0);
+  sealed_fd = xdp_sealed_fd_new_take_memfd (g_steal_fd (&fd), &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (sealed_fd);
+  seals = fcntl (xdp_sealed_fd_get_fd (sealed_fd), F_GET_SEALS);
+  g_assert_cmpint (seals, >=, 0);
+  g_assert_cmpint (seals & required_seals, ==, required_seals);
+  g_clear_object (&sealed_fd);
+
+  fd = memfd_create ("unsealable", MFD_ALLOW_SEALING);
+  g_assert_cmpint (fd, >=, 0);
+  g_assert_cmpint (fcntl (fd, F_ADD_SEALS, F_SEAL_SEAL), ==, 0);
+  sealed_fd = xdp_sealed_fd_new_take_memfd (g_steal_fd (&fd), &error);
+  g_assert_error (error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED);
+  g_assert_null (sealed_fd);
+}
+
 int main (int argc, char **argv)
 {
   g_test_init (&argc, &argv, NULL);
@@ -202,6 +242,7 @@ int main (int argc, char **argv)
   g_test_add_func ("/parse-cgroup/systemd", test_parse_cgroup_systemd);
   g_test_add_func ("/parse-cgroup/not-snap", test_parse_cgroup_not_snap);
   g_test_add_func ("/alternate-doc-path", test_alternate_doc_path);
+  g_test_add_func ("/sealed-fd/take-memfd", test_take_memfd);
 #if HAVE_LIBSYSTEMD
   g_test_add_func ("/app-id-via-systemd-unit", test_app_id_via_systemd_unit);
 #endif
