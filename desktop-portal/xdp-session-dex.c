@@ -521,12 +521,24 @@ typedef struct _XdpSessionDexStore
   GObject parent_instance;
 
   size_t session_offset;
-  GHashTable *sessions; /* char *session_handle -> XdpSessionDex *session */
+  GDestroyNotify wrapper_destroy;
+  GHashTable *sessions; /* char *session_handle -> XdpSessionDex or wrapper (owned) */
 } XdpSessionDexStore;
 
 G_DEFINE_FINAL_TYPE (XdpSessionDexStore,
                      xdp_session_dex_store,
                      G_TYPE_OBJECT)
+
+static XdpSessionDex *
+store_wrapper_get_session (XdpSessionDexStore *store,
+                           gpointer            session_wrapper)
+{
+  if (store->session_offset == DIRECT_SESSION_OFFSET)
+    return XDP_SESSION_DEX (session_wrapper);
+
+  return *(XdpSessionDex **) G_STRUCT_MEMBER_P (session_wrapper,
+                                                store->session_offset);
+}
 
 static void
 on_session_closed (XdpSessionDex *session,
@@ -542,14 +554,15 @@ void
 xdp_session_dex_store_take_session (XdpSessionDexStore *store,
                                     gpointer            session_wrapper)
 {
-  g_autoptr(GObject) owned_wrapper = G_OBJECT (session_wrapper);
   XdpSessionDex *session;
 
-  session = XDP_SESSION_DEX (G_STRUCT_MEMBER_P (owned_wrapper,
-                                                store->session_offset));
+  session = store_wrapper_get_session (store, session_wrapper);
 
   if (!session || xdp_session_dex_is_closed (session))
-    return;
+    {
+      store->wrapper_destroy (session_wrapper);
+      return;
+    }
 
   g_signal_connect_object (session, "session-closed",
                            G_CALLBACK (on_session_closed),
@@ -558,7 +571,7 @@ xdp_session_dex_store_take_session (XdpSessionDexStore *store,
 
   g_hash_table_insert (store->sessions,
                        g_strdup (xdp_session_dex_get_object_path (session)),
-                       g_steal_pointer (&owned_wrapper));
+                       session_wrapper);
 }
 
 gpointer
@@ -573,8 +586,7 @@ xdp_session_dex_store_lookup_session (XdpSessionDexStore *store,
   if (!session_wrapper)
     return NULL;
 
-  session = XDP_SESSION_DEX (G_STRUCT_MEMBER_P (session_wrapper,
-                                                store->session_offset));
+  session = store_wrapper_get_session (store, session_wrapper);
 
   if (app_info && xdp_session_dex_get_app_info (session) != app_info)
     return NULL;
@@ -608,20 +620,23 @@ xdp_session_dex_store_class_init (XdpSessionDexStoreClass *klass)
 XdpSessionDexStore *
 xdp_session_dex_store_new (void)
 {
-  return xdp_session_dex_store_new_with_offset (0);
+  return xdp_session_dex_store_new_with_offset (DIRECT_SESSION_OFFSET,
+                                                g_object_unref);
 }
 
 XdpSessionDexStore *
-xdp_session_dex_store_new_with_offset (size_t session_offset)
+xdp_session_dex_store_new_with_offset (size_t         session_offset,
+                                       GDestroyNotify wrapper_destroy)
 {
   XdpSessionDexStore *store;
 
   store = g_object_new (XDP_TYPE_SESSION_DEX_STORE, NULL);
   store->session_offset = session_offset;
+  store->wrapper_destroy = wrapper_destroy;
   store->sessions =
     g_hash_table_new_full (g_str_hash, g_str_equal,
                            g_free,
-                           (GDestroyNotify) g_object_unref);
+                           wrapper_destroy);
 
   return store;
 }

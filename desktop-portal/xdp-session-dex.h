@@ -33,16 +33,20 @@ G_DECLARE_FINAL_TYPE (XdpSessionDexStore,
                       XDP, SESSION_DEX_STORE,
                       GObject)
 
+#define DIRECT_SESSION_OFFSET G_MAXSIZE
+
 XdpSessionDexStore * xdp_session_dex_store_new (void);
 
-XdpSessionDexStore * xdp_session_dex_store_new_with_offset (size_t session_offset);
+XdpSessionDexStore * xdp_session_dex_store_new_with_offset (size_t         session_offset,
+                                                            GDestroyNotify wrapper_destroy);
 
-#define xdp_session_dex_store_new_wrapped(MySessionWrapper, session) \
-  xdp_session_dex_store_new_with_offset (G_STRUCT_OFFSET (MySessionWrapper, session))
+#define xdp_session_dex_store_new_wrapped(MySessionWrapper, session, wrapper_destroy) \
+  xdp_session_dex_store_new_with_offset (G_STRUCT_OFFSET (MySessionWrapper, session), wrapper_destroy)
+
+/* (transfer full) */
+void xdp_session_dex_store_take_session (XdpSessionDexStore *store,
+                                         gpointer            session_wrapper);
 
 gpointer xdp_session_dex_store_lookup_session (XdpSessionDexStore *store,
                                                const char         *session_handle,
                                                XdpAppInfo         *app_info);
-
-void xdp_session_dex_store_take_session (XdpSessionDexStore *store,
-                                         gpointer            session_wrapper);
