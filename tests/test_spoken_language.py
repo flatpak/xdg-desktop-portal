@@ -225,7 +225,7 @@ class TestSpokenLanguage:
         )
 
     def test_version(self, portals, dbus_con):
-        xdp.check_version(dbus_con, SPOKEN_LANGUAGE, 1)
+        xdp.check_version(dbus_con, SPOKEN_LANGUAGE, 2)
 
     @pytest.mark.parametrize(
         "xdp_app_info,granted",
@@ -334,7 +334,7 @@ class TestSpokenLanguage:
             dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
         )
         daemon.stall = "StreamTranscribe"
-        fd = _new_memfd("queued", b"audio")
+        fd = _new_memfd("queued", bytes(4))
         try:
             for _ in range(16):
                 speech.StreamTranscribe(session.handle, dbus.types.UnixFd(fd), {})
@@ -348,9 +348,129 @@ class TestSpokenLanguage:
             assert response.response == 2
             assert response.results["error_name"] == "org.freedesktop.DBus.Error.Failed"
             assert len(daemon.calls["StreamTranscribe"]) == 1
+            batch = xdp.Request(dbus_con, speech).call(
+                "StreamTranscribeClips",
+                session_handle=session.handle,
+                audio_fds=dbus.Array([dbus.types.UnixFd(fd)], signature="h"),
+                options={},
+            )
+            assert batch is not None
+            assert batch.results["error_name"] == "org.freedesktop.portal.Error.Failed"
+            assert batch.results["error"] == "Transcription failed"
             daemon.release.set()
             xdp.wait_for(lambda: len(daemon.media) == 16)
         finally:
+            os.close(fd)
+
+    @pytest.mark.parametrize("size", [0, 3, 32 * 1024 * 1024 + 4])
+    def test_clip_lengths_checked_before_dispatch(
+        self, daemon, portals, dbus_con, size
+    ):
+        interface, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
+        )
+        fd = os.memfd_create("clip", os.MFD_ALLOW_SEALING)
+        try:
+            os.ftruncate(fd, size)
+            with _expect_dbus_error("org.freedesktop.portal.Error.InvalidArgument"):
+                xdp.Request(dbus_con, interface).call(
+                    "StreamTranscribeClips",
+                    session_handle=session.handle,
+                    audio_fds=dbus.Array(
+                        [dbus.types.UnixFd(fd), dbus.types.UnixFd(fd)], signature="h"
+                    ),
+                    options={},
+                )
+            assert not daemon.calls["StreamTranscribeClips"]
+        finally:
+            os.close(fd)
+            _close_session(session)
+
+    @pytest.mark.parametrize("kind", ["SafetyRefusal", "ContextWindowExceeded"])
+    def test_clip_error_preserves_type_without_backend_reason(
+        self, daemon, portals, dbus_con, kind
+    ):
+        interface, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
+        )
+        fd = _new_memfd("clip", bytes(4))
+        daemon.failure = {
+            "error": f"aileron.Inference.{kind}",
+            "parameters": {"reason": "clip 0: private runtime diagnostic"},
+        }
+        try:
+            response = xdp.Request(dbus_con, interface).call(
+                "StreamTranscribeClips",
+                session_handle=session.handle,
+                audio_fds=dbus.Array([dbus.types.UnixFd(fd)], signature="h"),
+                options={},
+            )
+            assert response is not None
+            assert (
+                response.results["error_name"] == f"org.freedesktop.portal.Error.{kind}"
+            )
+            assert response.results["error"].startswith("clip 0:")
+            assert "private" not in response.results["error"]
+        finally:
+            daemon.failure = None
+            os.close(fd)
+            _close_session(session)
+
+    def test_independent_clip_results(self, daemon, portals, dbus_con):
+        interface, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
+        )
+        request = xdp.Request(dbus_con, interface)
+        fd = _new_memfd("clip", bytes(64))
+        try:
+            with _record_signals(
+                dbus_con,
+                SPOKEN_LANGUAGE,
+                ["ClipTranscriptionReceived", "TranscriptionReceived"],
+            ) as events:
+                response = request.call(
+                    "StreamTranscribeClips",
+                    session_handle=session.handle,
+                    audio_fds=dbus.Array(
+                        [dbus.types.UnixFd(fd), dbus.types.UnixFd(fd)], signature="h"
+                    ),
+                    options={},
+                )
+                assert response is not None
+                assert response.response == 0
+                assert _payloads(
+                    events["ClipTranscriptionReceived"], request, session
+                ) == [(0, "hello", False), (0, " world", True), (1, "", True)]
+                assert not events["TranscriptionReceived"]
+            assert [data for data, _ in daemon.media] == [bytes(64), bytes(64)]
+        finally:
+            os.close(fd)
+        _close_session(session)
+
+    def test_session_close_cancels_clip_batch(self, daemon, portals, dbus_con):
+        interface, session, _, _ = _create_session(
+            dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
+        )
+        daemon.stall = "StreamTranscribeClips"
+        fd = _new_memfd("pending", bytes(4))
+        try:
+            with _close_when(
+                session, lambda: bool(daemon.calls["StreamTranscribeClips"])
+            ):
+                response = xdp.Request(dbus_con, interface).call(
+                    "StreamTranscribeClips",
+                    session_handle=session.handle,
+                    audio_fds=dbus.Array([dbus.types.UnixFd(fd)], signature="h"),
+                    options={},
+                )
+            assert response is not None
+            assert response.response == 1
+            assert (
+                response.results["error_name"]
+                == "org.freedesktop.portal.Error.Cancelled"
+            )
+        finally:
+            daemon.release.set()
             os.close(fd)
 
     def test_prewarm_overload(self, daemon, portals, dbus_con):

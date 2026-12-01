@@ -44,6 +44,10 @@ class ModelDaemon(socketserver.ThreadingUnixStreamServer):
                 "profile_id": "profile",
                 "request_scoped_cancellation": True,
             }
+        elif method == "StreamTranscribeClips":
+            yield {"clip_index": 0, "token": "hello", "clip_done": False}
+            yield {"clip_index": 0, "token": " world", "clip_done": True}
+            yield {"clip_index": 1, "token": "", "clip_done": True}
         elif method == "StreamTranscribe":
             yield {"token": "hello"}
             yield {"token": ""}
@@ -94,8 +98,13 @@ class Handler(socketserver.BaseRequestHandler):
         server.calls[method].append(params)
         if server.stall == method:
             server.release.wait()
-        if "audio_path" in params:
-            with open(params["audio_path"], "rb") as media:
+        paths = (
+            [params["audio_path"]]
+            if "audio_path" in params
+            else params.get("media_paths", [])
+        )
+        for path in paths:
+            with open(path, "rb") as media:
                 server.media.append(
                     (media.read(), fcntl.fcntl(media, fcntl.F_GET_SEALS))
                 )
@@ -111,9 +120,11 @@ class Handler(socketserver.BaseRequestHandler):
         if decision is not True:
             replies = [
                 {
-                    "error": "aileron.Inference.PermissionPromptRequired"
-                    if decision is None
-                    else "aileron.Inference.PermissionDenied",
+                    "error": (
+                        "aileron.Inference.PermissionPromptRequired"
+                        if decision is None
+                        else "aileron.Inference.PermissionDenied"
+                    ),
                     "parameters": {"app_id": app_id, "capability": capability},
                 }
             ]

@@ -673,8 +673,10 @@ model_request_on_closed (GObject      *object,
                                            "Request closed"));
   if (request->session_closed_seen && !request->request_closed_seen)
     {
-      g_autoptr(GError) error = g_error_new_literal (G_IO_ERROR, G_IO_ERROR_CANCELLED,
-                                                     "Session closed");
+      g_autoptr(GError) error = NULL;
+
+      error = g_error_new_literal (XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_CANCELLED,
+                                   "Session closed");
       model_request_emit_error (request, error);
     }
 }
@@ -1130,6 +1132,19 @@ model_request_set_media_path (ModelRequest *request, JsonObject *args, const cha
   json_object_set_string_member (args, name, path);
 }
 
+void
+model_request_set_media_paths (ModelRequest *request, JsonObject *args, GPtrArray *fds)
+{
+  JsonArray *paths = json_array_new ();
+  for (size_t i = 0; i < fds->len; i++)
+    {
+      g_autofree char *path = media_path (xdp_sealed_fd_get_fd (g_ptr_array_index (fds, i)));
+      json_array_add_string_element (paths, path);
+    }
+  request->has_media |= fds->len > 0;
+  json_object_set_array_member (args, "media_paths", paths);
+}
+
 static gboolean
 claim_media_slot (unsigned *pool, GError **error)
 {
@@ -1269,7 +1284,11 @@ out:
   if (request->request_closed_seen || model_request_cancel_if_session_closed (request))
     return;
   if (error)
-    model_request_emit_error (request, error);
+    {
+      if (g_str_equal (method, "StreamTranscribeClips"))
+        model_report_clip_error (&error, json_array_get_length (json_object_get_array_member (args, "media_paths")));
+      model_request_emit_error (request, error);
+    }
   else
     xdp_request_dex_emit_response (request->request, XDG_DESKTOP_PORTAL_RESPONSE_SUCCESS, NULL);
 }
