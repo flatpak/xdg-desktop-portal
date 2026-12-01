@@ -67,6 +67,22 @@ test(
   protocol: test_protocol,
 )
 
+test_session_store = executable(
+  'test-session-store',
+  'test-session-store.c',
+  portal_dbus_header,
+  objects: xdg_desktop_portal.extract_objects(xdg_desktop_portal_sources),
+  dependencies: xdg_desktop_portal_deps,
+  include_directories: incs_xdg_desktop_portal,
+)
+test(
+  'unit/session-store',
+  test_session_store,
+  suite: ['unit'],
+  env: env_tests,
+  protocol: test_protocol,
+)
+
 run_test = find_program('run-test.sh')
 
 pytest_args = ['--verbose', '--log-level=DEBUG']

@@ -510,23 +510,38 @@ xdp_session_dex_get_object_path (XdpSessionDex *session)
   return xdp_object_path_claim_get_path (session->claim);
 }
 
+#define DIRECT_SESSION_OFFSET G_MAXSIZE
+
 typedef struct _XdpSessionDexStore
 {
   GObject parent_instance;
 
   size_t session_offset;
-  GHashTable *sessions; /* char *session_handle -> XdpSessionDex *session */
+  GHashTable *sessions; /* char *session_handle -> GObject *session_wrapper */
 } XdpSessionDexStore;
 
 G_DEFINE_FINAL_TYPE (XdpSessionDexStore,
                      xdp_session_dex_store,
                      G_TYPE_OBJECT)
 
+static XdpSessionDex *
+get_stored_session (XdpSessionDexStore *store,
+                    GObject            *wrapper)
+{
+  if (store->session_offset == DIRECT_SESSION_OFFSET)
+    return XDP_SESSION_DEX (wrapper);
+
+  return G_STRUCT_MEMBER (XdpSessionDex *, wrapper, store->session_offset);
+}
+
 static void
 on_session_closed (XdpSessionDex *session,
                    gpointer       user_data)
 {
   XdpSessionDexStore *store = XDP_SESSION_DEX_STORE (user_data);
+
+  if (store->sessions == NULL)
+    return;
 
   g_hash_table_remove (store->sessions,
                        xdp_session_dex_get_object_path (session));
@@ -539,8 +554,7 @@ xdp_session_dex_store_take_session (XdpSessionDexStore *store,
   g_autoptr(GObject) owned_wrapper = G_OBJECT (session_wrapper);
   XdpSessionDex *session;
 
-  session = XDP_SESSION_DEX (G_STRUCT_MEMBER_P (owned_wrapper,
-                                                store->session_offset));
+  session = get_stored_session (store, owned_wrapper);
 
   if (!session || xdp_session_dex_is_closed (session))
     return;
@@ -567,8 +581,7 @@ xdp_session_dex_store_lookup_session (XdpSessionDexStore *store,
   if (!session_wrapper)
     return NULL;
 
-  session = XDP_SESSION_DEX (G_STRUCT_MEMBER_P (session_wrapper,
-                                                store->session_offset));
+  session = get_stored_session (store, session_wrapper);
 
   if (app_info && xdp_session_dex_get_app_info (session) != app_info)
     return NULL;
@@ -602,7 +615,7 @@ xdp_session_dex_store_class_init (XdpSessionDexStoreClass *klass)
 XdpSessionDexStore *
 xdp_session_dex_store_new (void)
 {
-  return xdp_session_dex_store_new_with_offset (0);
+  return xdp_session_dex_store_new_with_offset (DIRECT_SESSION_OFFSET);
 }
 
 XdpSessionDexStore *
