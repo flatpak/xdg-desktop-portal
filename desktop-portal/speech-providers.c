@@ -214,7 +214,6 @@ on_name_owner_notify (GDBusProxy *proxy,
   if (has_name_owner (proxy))
     {
       dex_promise_resolve_boolean (promise, TRUE);
-      g_signal_handlers_disconnect_by_data (proxy, promise);
     }
 }
 
@@ -226,21 +225,44 @@ unref_dex_in_closure (DexPromise *promise,
 }
 
 static DexFuture *
+disconnect_on_name_owner_notify (DexFuture *future, GDBusProxy *proxy)
+{
+  g_autoptr (GError) error = NULL;
+
+  g_signal_handlers_disconnect_matched (proxy, G_SIGNAL_MATCH_FUNC, 0, 0, NULL,
+                                        on_name_owner_notify, NULL);
+
+  if (!dex_await (dex_ref (future), &error))
+    {
+      return dex_future_new_for_error (g_steal_pointer (&error));
+    }
+
+  return dex_future_new_for_boolean (TRUE);
+}
+
+static DexFuture *
 wait_for_name_owner (XdpSpeechProvider *self)
 {
-  DexPromise *promise;
+  DexPromise *name_owner_promise = NULL;
+  DexFuture *future = NULL;
+  g_autoptr (GError) error = NULL;
 
   if (has_name_owner (G_DBUS_PROXY (self->proxy)))
     return dex_future_new_for_boolean (TRUE);
 
-  promise = dex_promise_new ();
+  name_owner_promise = dex_promise_new ();
   g_signal_connect_data (self->proxy, "notify::g-name-owner",
                          G_CALLBACK (on_name_owner_notify),
-                         dex_ref (promise),
+                         dex_ref (name_owner_promise),
                          (GClosureNotify) unref_dex_in_closure,
                          0);
 
-  return dex_future_with_timeout_msec (DEX_FUTURE (promise), PROVIDER_INIT_MAX_MSEC);
+  future = dex_future_with_timeout_msec (DEX_FUTURE (name_owner_promise), PROVIDER_INIT_MAX_MSEC);
+
+  future = dex_future_finally (future, (DexFutureCallback) disconnect_on_name_owner_notify,
+                               g_object_ref (G_OBJECT (self->proxy)), g_object_unref);
+
+  return future;
 }
 
 static DexFuture *
