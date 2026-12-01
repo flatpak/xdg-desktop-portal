@@ -574,6 +574,17 @@ xdp_session_dex_store_take_session (XdpSessionDexStore *store,
                        session_wrapper);
 }
 
+void
+xdp_session_dex_store_close_session (XdpSessionDexStore *store,
+                                     gpointer            session_wrapper)
+{
+  XdpSessionDex *session = store_wrapper_get_session (store, session_wrapper);
+  g_autofree char *path = g_strdup (xdp_session_dex_get_object_path (session));
+
+  xdp_session_dex_close (session);
+  g_hash_table_remove (store->sessions, path);
+}
+
 gpointer
 xdp_session_dex_store_lookup_session (XdpSessionDexStore *store,
                                       const char         *session_handle,
