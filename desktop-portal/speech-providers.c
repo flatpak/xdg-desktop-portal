@@ -550,7 +550,7 @@ xdp_speech_provider_store_lookup (XdpSpeechProviderStore *store,
   if (!provider || !provider->proxy)
     return NULL;
 
-  return provider;
+  return g_object_ref (provider);
 }
 
 DexFuture *

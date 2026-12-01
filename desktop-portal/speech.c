@@ -267,7 +267,7 @@ handle_get_provider_details (XdpDbusSpeech         *object,
   XdpSpeechSession *session = NULL;
   XdpAppInfo *app_info = xdp_invocation_get_app_info (invocation);
   g_autoptr (GError) error = NULL;
-  XdpSpeechProvider *provider;
+  g_autoptr (XdpSpeechProvider) provider = NULL;
   g_autoptr (GVariant) provider_name = NULL;
 
   session =
@@ -419,7 +419,7 @@ handle_synthesize (XdpDbusSpeech         *object,
   g_autoptr (XdpRequestDex) request = NULL;
   XdpAppInfo *app_info = xdp_invocation_get_app_info (invocation);
   XdpSpeechSession *session = NULL;
-  XdpSpeechProvider *provider;
+  g_autoptr (XdpSpeechProvider) provider = NULL;
   g_autoptr (GError) error = NULL;
 
   session =
