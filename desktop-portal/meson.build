@@ -13,6 +13,8 @@ portal_built_sources = gnome.gdbus_codegen(
   docbook: 'portal',
   extra_args: gdbus_codegen_extra_args,
 )
+portal_dbus_header = portal_built_sources[1]
+
 if portal_experimental_sources.length() > 0
   portal_experimental_built_sources = gnome.gdbus_codegen(
     'xdp-dbus-experimental',
@@ -128,7 +130,6 @@ xdg_desktop_portal_sources = files(
   'xdp-background-monitor.c',
   'xdp-context.c',
   'xdp-documents.c',
-  'xdp-main.c',
   'xdp-permissions.c',
   'xdp-portal-config.c',
   'xdp-request.c',
@@ -190,9 +191,19 @@ incs_xdg_desktop_portal = [
   include_directories('../document-portal'),
 ]
 
-xdg_desktop_portal = executable(
+xdg_desktop_portal_lib = static_library(
   'xdg-desktop-portal',
   xdg_desktop_portal_sources,
+  # Generated D-Bus sources define the same file-local helpers.
+  override_options: ['unity=off'],
+  dependencies: xdg_desktop_portal_deps,
+  include_directories: incs_xdg_desktop_portal,
+)
+
+xdg_desktop_portal = executable(
+  'xdg-desktop-portal',
+  'xdp-main.c',
+  link_with: xdg_desktop_portal_lib,
   dependencies: xdg_desktop_portal_deps,
   include_directories: incs_xdg_desktop_portal,
   install: true,
