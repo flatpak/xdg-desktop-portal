@@ -144,6 +144,14 @@ xdp_context_capture_env_overrides (const char *first_name, ...)
 }
 
 static void
+drain_portal_shutdown (void)
+{
+  while (g_main_context_iteration (NULL, FALSE))
+    ;
+  model_session_drain_control_calls ();
+}
+
+static void
 xdp_context_dispose (GObject *object)
 {
   XdpContext *context = XDP_CONTEXT (object);
@@ -182,10 +190,7 @@ xdp_context_dispose (GObject *object)
   g_cancellable_cancel (context->cancellable);
   g_clear_object (&context->cancellable);
 
-  while (g_main_context_iteration (NULL, FALSE))
-    ;
-  /* Disposing the model session stores schedules EndSession calls. */
-  model_session_drain_control_calls ();
+  drain_portal_shutdown ();
 
   if (context->connection != NULL)
     {

@@ -39,13 +39,12 @@ connect_daemon (DexFuture *cancelled,
 }
 
 static gboolean
-send_request (GOutputStream *out,
-              const char    *method,
-              JsonObject    *parameters,
-              gboolean       stream,
-              DexFuture     *cancelled,
-              DexFuture     *terminator_interrupt,
-              GError       **error)
+write_request_body (GOutputStream *out,
+                    const char    *method,
+                    JsonObject    *parameters,
+                    gboolean       stream,
+                    DexFuture     *cancelled,
+                    GError       **error)
 {
   g_autoptr(JsonNode) root = json_node_init_object (json_node_alloc (), NULL);
   JsonObject *object = json_object_new ();
@@ -58,8 +57,6 @@ send_request (GOutputStream *out,
   if (stream)
     json_object_set_boolean_member (object, "more", TRUE);
   wire = json_to_string (root, FALSE);
-  /* The daemon cannot dispatch an unterminated frame. Keep the body
-   * interruptible even when publishing media requires draining the reply. */
   length = strlen (wire);
   g_autoptr(GBytes) message = g_bytes_new_take (g_steal_pointer (&wire), length);
   for (size_t pos = 0; pos < length;)
@@ -76,14 +73,17 @@ send_request (GOutputStream *out,
         }
       pos += written;
     }
-  if (cancelled && !dex_future_is_pending (cancelled))
-    {
-      dex_future_get_value (cancelled, error);
-      return FALSE;
-    }
+  return TRUE;
+}
+
+static gboolean
+write_request_terminator (GOutputStream *out,
+                          DexFuture     *interrupt,
+                          GError       **error)
+{
   g_autoptr(GBytes) terminator = g_bytes_new_static ("", 1);
   int64_t written = dex_await_int64 (interruptible (
-    dex_output_stream_write_bytes (out, terminator, G_PRIORITY_DEFAULT), terminator_interrupt), error);
+    dex_output_stream_write_bytes (out, terminator, G_PRIORITY_DEFAULT), interrupt), error);
   if (!*error && written != 1)
     g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_CLOSED, "Daemon socket closed");
   return written == 1;
@@ -154,13 +154,21 @@ model_varlink_call (const char     *method,
   g_autoptr(GSocketConnection) conn = connect_daemon (cancelled, error);
   g_autoptr(GString) frame = g_string_new (NULL);
   gboolean final = FALSE;
-  /* A published /proc/self/fd number must not be recycled before the daemon
-   * opens it. The first inference reply acknowledges consumption. Request.Close
-   * still sends CancelRequest independently while this fiber waits. */
   DexFuture *interrupt = retain_until_reply ? NULL : cancelled;
+  GOutputStream *out;
 
-  if (!conn || !send_request (g_io_stream_get_output_stream (G_IO_STREAM (conn)),
-                              method, parameters, stream, cancelled, interrupt, error))
+  if (!conn)
+    return FALSE;
+  out = g_io_stream_get_output_stream (G_IO_STREAM (conn));
+  if (!write_request_body (out, method, parameters, stream, cancelled, error))
+    return FALSE;
+  /* The daemon cannot dispatch an unterminated frame. */
+  if (cancelled && !dex_future_is_pending (cancelled))
+    {
+      dex_future_get_value (cancelled, error);
+      return FALSE;
+    }
+  if (!write_request_terminator (out, interrupt, error))
     return FALSE;
   while (!final)
     {

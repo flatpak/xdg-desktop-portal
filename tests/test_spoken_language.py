@@ -160,7 +160,7 @@ def _assert_loading(events, request, session):
 
 
 @contextmanager
-def _close_when(closable, ready):
+def _close_when(closable, ready, *, wait_for_impl=False):
     closed = False
 
     def close_when_ready():
@@ -169,7 +169,7 @@ def _close_when(closable, ready):
             return GLib.SOURCE_CONTINUE
 
         closed = True
-        closable.close(wait_for_impl=False)
+        closable.close(wait_for_impl=wait_for_impl)
         return GLib.SOURCE_REMOVE
 
     source_id = GLib.timeout_add(1, close_when_ready)
@@ -262,7 +262,7 @@ class TestSpokenLanguage:
         speech, other, _, _ = _create_session(
             dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
         )
-        daemon.stall = "StreamTranscribe"
+        daemon.method_to_stall_on_arrival = "StreamTranscribe"
         contents = b"first request's immutable media"
         fd = _new_memfd("slow-reader", contents)
         request = xdp.Request(dbus_con, speech)
@@ -304,7 +304,7 @@ class TestSpokenLanguage:
         speech, other, _, _ = _create_session(
             dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
         )
-        daemon.stall = "StreamTranscribe"
+        daemon.method_to_stall_on_arrival = "StreamTranscribe"
         fd = _new_memfd("saturated", b"audio")
         try:
             handles = [
@@ -333,7 +333,7 @@ class TestSpokenLanguage:
         speech, session, _, _ = _create_session(
             dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
         )
-        daemon.stall = "StreamTranscribe"
+        daemon.method_to_stall_on_arrival = "StreamTranscribe"
         fd = _new_memfd("queued", bytes(4))
         try:
             for _ in range(16):
@@ -451,7 +451,7 @@ class TestSpokenLanguage:
         interface, session, _, _ = _create_session(
             dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
         )
-        daemon.stall = "StreamTranscribeClips"
+        daemon.method_to_stall_on_arrival = "StreamTranscribeClips"
         fd = _new_memfd("pending", bytes(4))
         try:
             with _close_when(
@@ -479,7 +479,7 @@ class TestSpokenLanguage:
             for _ in range(4)
         ]
         speech = xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
-        daemon.stall = "Prewarm"
+        daemon.method_to_stall_on_arrival = "Prewarm"
         for session in sessions:
             speech.Prewarm(session.handle, {})
         xdp.wait_for(lambda: len(daemon.calls["Prewarm"]) == 4)
@@ -531,7 +531,7 @@ class TestSpokenLanguage:
         speech, session, _, _ = _create_session(
             dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
         )
-        daemon.stall = "StreamSynthesize"
+        daemon.method_to_stall_on_arrival = "StreamSynthesize"
         speech.StreamSynthesize(session.handle, "first", {})
         xdp.wait_for(lambda: bool(daemon.calls["StreamSynthesize"]))
         response = xdp.Request(dbus_con, speech).call(
@@ -626,63 +626,88 @@ class TestSpokenLanguage:
             assert calls[0]["parameters"]["use_case"] == use_case
 
     @pytest.mark.parametrize(
-        "choice,expected",
-        [("Allow", 0), ("Deny", 2), ("dismissed", 1), ("unavailable", 2)],
+        "required_templates,decision,expected",
+        [
+            (
+                {
+                    "access": {
+                        "results": {
+                            "choices": dbus.Array([("allow", "true")], signature="(ss)")
+                        }
+                    }
+                },
+                True,
+                0,
+            ),
+            ({"access": {"results": {"allow": "false"}}}, False, 2),
+            ({"access": {"response": 1}}, None, 1),
+            ({"access": {"response": 2}}, None, 1),
+            ({"access": {}}, None, 2),
+            ({}, None, 2),
+        ],
     )
     @pytest.mark.parametrize("use_case", USE_CASES)
     def test_prompt_decision(
-        self, daemon, portals, dbus_con, xdp_bin_path, choice, expected, use_case
+        self,
+        daemon,
+        portals,
+        dbus_con,
+        xdp_app_info,
+        required_templates,
+        decision,
+        use_case,
+        expected,
     ):
-        if choice != "unavailable":
-            dialog = xdp_bin_path / "zenity"
-            dialog.write_text(
-                "#!/bin/sh\n"
-                + ("exit 1\n" if choice == "dismissed" else f"echo {choice}\n")
-            )
-            dialog.chmod(0o755)
         daemon.prompt = True
         response = xdp.Request(
             dbus_con, xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
         ).call(
             "CreateSession",
-            parent_window="",
+            parent_window="wayland:test-parent",
             use_case=use_case,
             instructions="",
             options={},
         )
         assert response is not None
         assert response.response == expected
-        if choice == "Deny":
+        if required_templates:
+            ((_, args),) = xdp.get_mock_iface(dbus_con).GetMethodCalls("AccessDialog")
+            assert args[1:3] == [xdp_app_info.app_id, "wayland:test-parent"]
+            assert use_case.split(".")[1] in args[4]
+            assert args[6]["choices"] == [("allow", "Allow access", [], "false")]
+        if decision is False:
             assert response.results["error_name"] == ACCESS_DENIED
         writes = daemon.calls["SetAppPermission"]
-        if choice in ("Allow", "Deny"):
+        if decision is not None:
             assert [write["capability"] for write in writes] == [use_case]
-            assert [write["allowed"] for write in writes] == [choice == "Allow"]
+            assert [write["allowed"] for write in writes] == [decision]
         else:
             assert not writes
-        assert len(daemon.calls["CreateSession"]) == (2 if choice == "Allow" else 1)
+        assert len(daemon.calls["CreateSession"]) == (2 if decision else 1)
 
-    def test_closed_prompt_owner_leaves_waiter_usable(
-        self, daemon, portals, dbus_con, xdp_bin_path, tmp_path
-    ):
+    @pytest.mark.parametrize(
+        "required_templates",
+        [{"access": {"close-first": True, "results": {"allow": "true"}}}],
+    )
+    def test_closed_prompt_owner_leaves_waiter_usable(self, daemon, portals, dbus_con):
         daemon.prompt = True
-        marker = tmp_path / "prompt-open"
-        dialog = xdp_bin_path / "zenity"
-        dialog.write_text(
-            f'#!/bin/sh\nif [ ! -e "{marker}" ]; then : > "{marker}"; exec /bin/sleep 30; fi\necho Allow\n'
-        )
-        dialog.chmod(0o755)
+        mock = xdp.get_mock_iface(dbus_con)
         interface = xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE)
         owner = xdp.Request(dbus_con, interface)
         interface.CreateSession(
             "", "speech.transcribe", "", {"handle_token": owner.handle_token}
         )
-        xdp.wait_for(lambda: marker.exists() or owner.response is not None)
-        assert marker.exists()
-        with _close_when(owner, lambda: len(daemon.calls["CreateSession"]) == 2):
+        xdp.wait_for(
+            lambda: mock.GetMethodCalls("AccessDialog") or owner.response is not None
+        )
+        assert mock.GetMethodCalls("AccessDialog")
+        with _close_when(
+            owner, lambda: len(daemon.calls["CreateSession"]) == 2, wait_for_impl=True
+        ):
             _, waiter, _, _ = _create_session(
                 dbus_con, SPOKEN_LANGUAGE, "speech.transcribe"
             )
+        xdp.wait_for(lambda: owner.closed)
         assert len(daemon.calls["SetAppPermission"]) == 1
         assert daemon.calls["SetAppPermission"][0]["allowed"]
         _close_session(waiter)
@@ -862,7 +887,7 @@ class TestSpokenLanguage:
     ):
         for _ in range(6):
             _create_session(dbus_con, SPOKEN_LANGUAGE, "speech.transcribe")
-        daemon.stall = "EndSession"
+        daemon.method_to_stall_on_arrival = "EndSession"
         xdg_desktop_portal.send_signal(signal.SIGHUP)
         try:
             xdp.wait_for(lambda: len(daemon.calls["EndSession"]) == 4)
@@ -883,7 +908,7 @@ class TestSpokenLanguage:
         interface, session, _, _ = _create_session(
             dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
         )
-        daemon.stall = "Prewarm"
+        daemon.method_to_stall_on_arrival = "Prewarm"
         request = xdp.Request(dbus_con, interface)
         with _close_when(request, lambda: bool(daemon.calls["Prewarm"])):
             assert (
@@ -1107,7 +1132,7 @@ class TestSpokenLanguage:
         assert not daemon.calls["EndSession"]
 
     def test_cancel_during_session_creation(self, daemon, portals, dbus_con):
-        daemon.stall = "CreateSession"
+        daemon.method_to_stall_on_arrival = "CreateSession"
         request = xdp.Request(dbus_con, xdp.get_portal_iface(dbus_con, SPOKEN_LANGUAGE))
         with _close_when(request, lambda: bool(daemon.calls["CreateSession"])):
             response = request.call(
@@ -1123,7 +1148,7 @@ class TestSpokenLanguage:
         assert daemon.calls["EndSession"] == [{"session_id": "private-id"}]
 
     def test_disconnect_during_session_creation(self, daemon, portals):
-        daemon.stall = "CreateSession"
+        daemon.method_to_stall_on_arrival = "CreateSession"
         owner = _new_bus()
         owner.set_exit_on_disconnect(False)
         interface = xdp.get_portal_iface(owner, SPOKEN_LANGUAGE)
@@ -1141,7 +1166,7 @@ class TestSpokenLanguage:
         interface, session, _, _ = _create_session(
             dbus_con, SPOKEN_LANGUAGE, "speech.synthesize"
         )
-        daemon.stall = "StreamSynthesize"
+        daemon.method_to_stall_on_arrival = "StreamSynthesize"
         request = xdp.Request(dbus_con, interface)
         with _close_when(
             session if close_session else request,

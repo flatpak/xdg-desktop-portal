@@ -27,7 +27,7 @@ typedef struct _XdpSessionDex
   XdpContext *context; /* (unowned) (not nullable) */
   XdpAppInfo *app_info; /* (owned) (not nullable) */
   XdpDbusImplSession *impl_session; /* (owned) (nullable) */
-  GDBusConnection *connection; /* (owned) (not nullable) */
+  GDBusConnection *connection;
   XdpObjectPathClaim *claim; /* (owned) (not nullable) */
   DexPromise *close_promise; /* (owned) (not nullable) */
   DexPromise *cancel_promise; /* (owned) (not nullable) */
@@ -543,7 +543,7 @@ typedef struct _XdpSessionDexStore
   GObject parent_instance;
 
   size_t session_offset;
-  GHashTable *sessions; /* char *session_handle -> GObject *session_wrapper */
+  GHashTable *sessions;
 } XdpSessionDexStore;
 
 G_DEFINE_FINAL_TYPE (XdpSessionDexStore,
@@ -563,6 +563,16 @@ on_session_closed (XdpSessionDex *session,
                        xdp_session_dex_get_object_path (session));
 }
 
+static XdpSessionDex *
+unwrap_session (XdpSessionDexStore *store,
+                GObject            *wrapper)
+{
+  if (store->session_offset == G_MAXSIZE)
+    return XDP_SESSION_DEX (wrapper);
+
+  return G_STRUCT_MEMBER (XdpSessionDex *, wrapper, store->session_offset);
+}
+
 void
 xdp_session_dex_store_take_session (XdpSessionDexStore *store,
                                     gpointer            session_wrapper)
@@ -570,9 +580,7 @@ xdp_session_dex_store_take_session (XdpSessionDexStore *store,
   g_autoptr(GObject) owned_wrapper = G_OBJECT (session_wrapper);
   XdpSessionDex *session;
 
-  session = store->session_offset == G_MAXSIZE
-              ? XDP_SESSION_DEX (owned_wrapper)
-              : G_STRUCT_MEMBER (XdpSessionDex *, owned_wrapper, store->session_offset);
+  session = unwrap_session (store, owned_wrapper);
 
   if (!session || xdp_session_dex_is_closed (session))
     return;
@@ -599,9 +607,7 @@ xdp_session_dex_store_lookup_session (XdpSessionDexStore *store,
   if (!session_wrapper)
     return NULL;
 
-  session = store->session_offset == G_MAXSIZE
-              ? XDP_SESSION_DEX (session_wrapper)
-              : G_STRUCT_MEMBER (XdpSessionDex *, session_wrapper, store->session_offset);
+  session = unwrap_session (store, session_wrapper);
 
   if (app_info && xdp_session_dex_get_app_info (session) != app_info)
     return NULL;

@@ -15,6 +15,7 @@
 #include "model-stream.h"
 #include "xdp-app-info.h"
 #include "xdp-context.h"
+#include "xdp-impl-dbus.h"
 #include "xdp-utils.h"
 
 struct _ModelSession
@@ -937,54 +938,80 @@ prompt_permission (ModelRequest *request, const char *parent, const char *capabi
       g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "Unknown model capability");
       return FALSE;
     }
-  const char *xid = g_str_has_prefix (parent, "x11:") ? parent + 4 : NULL;
-  g_autofree char *attach = xid ? g_strdup_printf ("--attach=%s", xid) : NULL;
-  const char *title = _("Aileron Permission Request");
-  const char *zenity[] = {"zenity", "--list", "--title", title, "--no-markup", "--text", text,
-                          "--column=ID", "--column", _("Permission"), "--hide-column=1", "--print-column=1",
-                          "Allow", _("Allow"), "Deny", _("Deny"), attach, NULL};
-  const char *kdialog[] = {"kdialog", "--title", title, "--menu", text,
-                           "Allow", _("Allow"), "Deny", _("Deny"), xid ? "--attach" : NULL, xid, NULL};
-  const char *desktop = g_getenv ("XDG_CURRENT_DESKTOP");
-  g_auto(GStrv) desktops = g_strsplit (desktop ? desktop : "", G_SEARCHPATH_SEPARATOR_S, -1);
-  gboolean kde = g_strv_contains ((const char *const *) desktops, "KDE");
-  g_autoptr(GSubprocess) dialog = g_subprocess_newv (kde ? kdialog : zenity, G_SUBPROCESS_FLAGS_STDOUT_PIPE, NULL);
-  if (!dialog)
-    dialog = g_subprocess_newv (kde ? zenity : kdialog, G_SUBPROCESS_FLAGS_STDOUT_PIPE, error);
-  if (!dialog)
-    return FALSE;
-  if (!dex_await (dex_future_first (dex_ref (DEX_FUTURE (request->closed)),
-                                    dex_subprocess_wait (dialog), NULL), error))
+  XdpDbusImplAccess *access = xdp_context_get_access_impl (request->context);
+  g_auto(GVariantBuilder) options = G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+  g_auto(GVariantBuilder) choices = G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE ("a(ssa(ss)s)"));
+  g_autoptr(XdpDbusImplAccessAccessDialogResult) result = NULL;
+  g_autoptr(GVariant) answers = NULL;
+  const char *path = model_request_get_handle (request);
+  const char *answer = NULL;
+
+  if (!access)
     {
-      g_subprocess_force_exit (dialog);
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "No Access portal backend");
       return FALSE;
     }
-  g_autofree char *choice = NULL;
-  if (g_subprocess_get_successful (dialog) &&
-      g_subprocess_communicate_utf8 (dialog, NULL, NULL, &choice, NULL, error))
+
+  g_variant_builder_add (&choices, "(ssa(ss)s)", "allow", _("Allow access"), NULL, "false");
+  g_variant_builder_add (&options, "{sv}", "choices", g_variant_builder_end (&choices));
+  g_variant_builder_add (&options, "{sv}", "grant_label", g_variant_new_string (_("Save decision")));
+  g_variant_builder_add (&options, "{sv}", "deny_label", g_variant_new_string (_("Cancel")));
+  result = dex_await_boxed (dex_future_first (dex_ref (DEX_FUTURE (request->closed)),
+                              xdp_dbus_impl_access_call_access_dialog_future (
+                                access, path, app, parent, _("Model access request"), text,
+                                _("Save with access unchecked to deny future requests."),
+                                g_variant_builder_end (&options)), NULL), error);
+  if (request->closed_seen)
     {
-      g_strchomp (choice);
-      if (g_str_equal (choice, "Allow") || g_str_equal (choice, "Deny"))
-        {
-          *allowed = g_str_equal (choice, "Allow");
-          return TRUE;
-        }
+      dex_future_disown (dex_dbus_connection_call (
+        g_dbus_proxy_get_connection (G_DBUS_PROXY (access)),
+        g_dbus_proxy_get_name (G_DBUS_PROXY (access)), path,
+        "org.freedesktop.impl.portal.Request", "Close", NULL, G_VARIANT_TYPE_UNIT,
+        G_DBUS_CALL_FLAGS_NONE, -1));
+      return FALSE;
     }
-  if (!*error)
-    g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_CANCELLED, "Permission dialog closed");
-  return FALSE;
+  if (!result)
+    return FALSE;
+  if (result->response != XDG_DESKTOP_PORTAL_RESPONSE_SUCCESS)
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_CANCELLED, "Permission dialog closed");
+      return FALSE;
+    }
+
+  answers = g_variant_lookup_value (result->results, "choices", G_VARIANT_TYPE ("a(ss)"));
+  if (answers)
+    {
+      GVariantIter iter;
+      const char *id;
+      const char *value;
+
+      g_variant_iter_init (&iter, answers);
+      while (g_variant_iter_next (&iter, "(&s&s)", &id, &value))
+        if (g_str_equal (id, "allow"))
+          answer = value;
+    }
+  else
+    g_variant_lookup (result->results, "allow", "&s", &answer);
+
+  if (g_strcmp0 (answer, "true") != 0 && g_strcmp0 (answer, "false") != 0)
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "Missing model access decision");
+      return FALSE;
+    }
+  *allowed = g_str_equal (answer, "true");
+  return TRUE;
 }
 
 /* The private session ID is needed to retire a session created after the
  * caller disconnects. Bound the read separately from permission dialog time. */
 static JsonObject *
-create_daemon_session (ModelRequest *request, JsonObject *args, GError **error)
+create_daemon_session (DexFuture *cancel_before_admission, JsonObject *args, GError **error)
 {
   static DexLimiter *creating;
   g_autoptr(DexFuture) deadline = dex_timeout_new_seconds (30);
   if (!creating)
     creating = dex_limiter_new (8);
-  if (!dex_await (dex_future_first (dex_ref (DEX_FUTURE (request->closed)),
+  if (!dex_await (dex_future_first (dex_ref (cancel_before_admission),
                                     dex_ref (deadline), dex_limiter_acquire (creating), NULL), error))
     return NULL;
   JsonObject *reply = model_varlink_unary ("aileron.Inference.CreateSession", args, deadline, error);
@@ -1091,9 +1118,9 @@ model_session_open (ModelSession *session, ModelRequest *request,
   json_object_set_string_member (args, "app_id", app);
   json_object_set_string_member (args, "use_case", session->use_case);
   json_object_set_string_member (args, "instructions", instructions);
-  reply = create_daemon_session (request, args, &error);
+  reply = create_daemon_session (DEX_FUTURE (request->closed), args, &error);
   if (!reply && !request->closed_seen && should_retry_after_permission_prompt (request, parent_window, &error))
-    reply = create_daemon_session (request, args, &error);
+    reply = create_daemon_session (DEX_FUTURE (request->closed), args, &error);
   if (reply)
     {
       session->daemon_id = g_strdup (json_object_get_string_member_with_default (reply, "session_id", NULL));
