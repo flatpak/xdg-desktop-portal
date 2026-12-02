@@ -243,7 +243,13 @@ retry_check_impl_request_poll (DexFuture *completed,
 
   if (!g_error_matches (error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD) &&
       !g_error_matches (error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_OBJECT))
-    return dex_future_new_for_error (g_steal_pointer (&error));
+    {
+      /* Returning the error would re-enter the catch loop and busy-spin */
+      g_debug ("Impl request at %s is unreachable: %s",
+               g_dbus_proxy_get_object_path (pd->proxy),
+               error->message);
+      return dex_future_new_for_boolean (TRUE);
+    }
 
   if (pd->poll_total_ms >= IMPL_REQUEST_POLL_MAX_TOTAL_MS)
     {
