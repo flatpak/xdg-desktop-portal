@@ -215,7 +215,7 @@ handle_bind_shortcuts (XdpDbusGlobalShortcuts *object,
 {
   XdpGlobalShortcuts *global_shortcuts = XDP_GLOBAL_SHORTCUTS (object);
   XdpAppInfo *app_info = xdp_invocation_get_app_info (invocation);
-  XdpSessionDex *session;
+  g_autoptr(XdpSessionDex) session = NULL;
   g_autoptr(XdpRequestDex) request = NULL;
   g_autoptr(XdpDbusImplGlobalShortcutsBindShortcutsResult) result = NULL;
   g_autoptr(GVariant) options = NULL;
@@ -314,7 +314,7 @@ handle_list_shortcuts (XdpDbusGlobalShortcuts *object,
 {
   XdpGlobalShortcuts *global_shortcuts = XDP_GLOBAL_SHORTCUTS (object);
   XdpAppInfo *app_info = xdp_invocation_get_app_info (invocation);
-  XdpSessionDex *session;
+  g_autoptr(XdpSessionDex) session = NULL;
   g_autoptr(XdpRequestDex) request = NULL;
   g_autoptr(XdpDbusImplGlobalShortcutsListShortcutsResult) result = NULL;
   g_autoptr(GError) error = NULL;
@@ -399,7 +399,7 @@ handle_configure_shortcuts (XdpDbusGlobalShortcuts *object,
 {
   XdpGlobalShortcuts *global_shortcuts = XDP_GLOBAL_SHORTCUTS (object);
   XdpAppInfo *app_info = xdp_invocation_get_app_info (invocation);
-  XdpSessionDex *session;
+  g_autoptr(XdpSessionDex) session = NULL;
   DexFuture *call;
   g_autoptr(GError) error = NULL;
   g_auto(GVariantBuilder) options_builder =
@@ -466,7 +466,7 @@ activated_cb (XdpDbusImplGlobalShortcuts *impl,
 {
   XdpGlobalShortcuts *global_shortcuts = XDP_GLOBAL_SHORTCUTS (data);
   GDBusConnection *connection = g_dbus_proxy_get_connection (G_DBUS_PROXY (impl));
-  XdpSessionDex *session;
+  g_autoptr(XdpSessionDex) session = NULL;
   XdpAppInfo *app_info;
 
   g_debug ("Received activated %s for %s", session_id, shortcut_id);
@@ -498,7 +498,7 @@ deactivated_cb (XdpDbusImplGlobalShortcuts *impl,
 {
   XdpGlobalShortcuts *global_shortcuts = XDP_GLOBAL_SHORTCUTS (data);
   GDBusConnection *connection = g_dbus_proxy_get_connection (G_DBUS_PROXY (impl));
-  XdpSessionDex *session;
+  g_autoptr(XdpSessionDex) session = NULL;
   XdpAppInfo *app_info;
 
   g_debug ("Received deactivated %s for %s", session_id, shortcut_id);
@@ -528,7 +528,7 @@ shortcuts_changed_cb (XdpDbusImplGlobalShortcuts *impl,
 {
   XdpGlobalShortcuts *global_shortcuts = XDP_GLOBAL_SHORTCUTS (data);
   GDBusConnection *connection = g_dbus_proxy_get_connection (G_DBUS_PROXY (impl));
-  XdpSessionDex *session;
+  g_autoptr(XdpSessionDex) session = NULL;
   XdpAppInfo *app_info;
 
   g_debug ("Received ShortcutsChanged %s", session_id);
