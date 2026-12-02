@@ -37,16 +37,18 @@ G_DECLARE_FINAL_TYPE (XdpSessionDexStore,
 
 XdpSessionDexStore * xdp_session_dex_store_new (void);
 
-XdpSessionDexStore * xdp_session_dex_store_new_with_offset (size_t         session_offset,
-                                                            GDestroyNotify wrapper_destroy);
+XdpSessionDexStore * xdp_session_dex_store_new_with_offset (size_t        session_offset,
+                                                            gpointer    (*ref) (gpointer),
+                                                            GDestroyNotify unref);
 
-#define xdp_session_dex_store_new_wrapped(MySessionWrapper, session, wrapper_destroy) \
-  xdp_session_dex_store_new_with_offset (G_STRUCT_OFFSET (MySessionWrapper, session), wrapper_destroy)
+#define xdp_session_dex_store_new_wrapped(MySessionWrapper, session, ref, unref) \
+  xdp_session_dex_store_new_with_offset (G_STRUCT_OFFSET (MySessionWrapper, session), ref, unref)
 
 /* (transfer full) */
 void xdp_session_dex_store_take_session (XdpSessionDexStore *store,
                                          gpointer            session_wrapper);
 
+/* (transfer full) */
 gpointer xdp_session_dex_store_lookup_session (XdpSessionDexStore *store,
                                                const char         *session_handle,
                                                XdpAppInfo         *app_info);
