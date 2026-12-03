@@ -27,11 +27,14 @@ typedef struct _XdpSessionDex
   XdpContext *context; /* (unowned) (not nullable) */
   XdpAppInfo *app_info; /* (owned) (not nullable) */
   XdpDbusImplSession *impl_session; /* (owned) (nullable) */
-  GDBusInterfaceSkeleton *skeleton; /* (owned) (not nullable) */
+  GDBusConnection *connection;
   XdpObjectPathClaim *claim; /* (owned) (not nullable) */
   DexPromise *close_promise; /* (owned) (not nullable) */
   DexPromise *cancel_promise; /* (owned) (not nullable) */
+  XdpSessionCloseFunc close_func;
+  gpointer close_data;
   gboolean exported;
+  gboolean closed_emitted;
 } XdpSessionDex;
 
 static void xdp_session_skeleton_iface_init (XdpDbusSessionIface *iface);
@@ -45,7 +48,22 @@ G_DEFINE_FINAL_TYPE_WITH_CODE (XdpSessionDex,
 static void
 xdp_session_dex_emit_closed (XdpSessionDex *session)
 {
+  if (session->closed_emitted)
+    return;
+
+  session->closed_emitted = TRUE;
   g_signal_emit (session, signals[SESSION_CLOSED], 0);
+}
+
+static void
+xdp_session_dex_close_local (XdpSessionDex *session)
+{
+  if (!session->exported)
+    return;
+
+  g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (session));
+  session->exported = FALSE;
+  xdp_session_dex_emit_closed (session);
 }
 
 static void
@@ -53,13 +71,10 @@ xdp_session_dex_on_signal_closed (XdpDbusSession *object,
                                   GVariant       *arg_details)
 {
   XdpSessionDex *session = XDP_SESSION_DEX (object);
-  GDBusConnection *connection;
-
-  connection = g_dbus_interface_skeleton_get_connection (session->skeleton);
-  if (!connection)
+  if (!session->connection)
     return;
 
-  g_dbus_connection_emit_signal (connection,
+  g_dbus_connection_emit_signal (session->connection,
                                  xdp_app_info_get_sender (session->app_info),
                                  xdp_session_dex_get_object_path (session),
                                  DESKTOP_DBUS_IFACE ".Session",
@@ -71,28 +86,44 @@ xdp_session_dex_on_signal_closed (XdpDbusSession *object,
 void
 xdp_session_dex_close (XdpSessionDex *session)
 {
-  if (session->exported)
-    {
-      session->exported = FALSE;
-      g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (session));
-    }
-
   if (!dex_future_is_resolved (DEX_FUTURE (session->close_promise)))
     dex_promise_resolve_boolean (session->close_promise, TRUE);
+
+  xdp_session_dex_close_local (session);
+}
+
+void
+xdp_session_dex_set_close_func (XdpSessionDex       *session,
+                                XdpSessionCloseFunc  func,
+                                gpointer             data)
+{
+  session->close_func = func;
+  session->close_data = data;
 }
 
 static gboolean
 xdp_session_dex_handle_close (XdpDbusSession        *object,
                               GDBusMethodInvocation *invocation)
 {
-  XdpSessionDex *session = XDP_SESSION_DEX (object);
+  g_autoptr(XdpSessionDex) session = g_object_ref (XDP_SESSION_DEX (object));
+  g_autoptr(GError) error = NULL;
 
-  if (session->exported)
+  if (session->exported && session->close_func &&
+      !dex_await (session->close_func (session->close_data), &error))
     {
-      xdp_session_dex_close (session);
-      xdp_session_dex_emit_closed (session);
+      g_autofree char *name = g_dbus_error_get_remote_error (error);
+
+      if (name)
+        {
+          g_dbus_error_strip_remote_error (error);
+          g_dbus_method_invocation_return_dbus_error (invocation, name, error->message);
+        }
+      else
+        g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
+  xdp_session_dex_close (session);
   xdp_dbus_session_complete_close (XDP_DBUS_SESSION (session), invocation);
   return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
@@ -119,7 +150,7 @@ xdp_session_dex_dispose (GObject *object)
   g_clear_pointer (&session->claim, xdp_object_path_claim_unref);
   g_clear_object (&session->app_info);
   g_clear_object (&session->impl_session);
-  g_clear_object (&session->skeleton);
+  g_clear_object (&session->connection);
 
   G_OBJECT_CLASS (xdp_session_dex_parent_class)->dispose (object);
 }
@@ -158,14 +189,13 @@ on_app_info_removed (XdpAppInfoRegistry *registry,
     return;
 
   xdp_session_dex_close (session);
-  xdp_session_dex_emit_closed (session);
 }
 
 static void
 on_impl_closed (XdpDbusImplSession *object,
                 gpointer            user_data)
 {
-  XdpSessionDex *session = XDP_SESSION_DEX (user_data);
+  g_autoptr(XdpSessionDex) session = g_object_ref (XDP_SESSION_DEX (user_data));
   g_auto(GVariantBuilder) details_builder =
     G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
 
@@ -175,10 +205,7 @@ on_impl_closed (XdpDbusImplSession *object,
   xdp_dbus_session_emit_closed (XDP_DBUS_SESSION (session),
                                 g_variant_builder_end (&details_builder));
 
-  g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (session));
-  session->exported = FALSE;
-
-  xdp_session_dex_emit_closed (session);
+  xdp_session_dex_close_local (session);
 }
 
 static gboolean
@@ -327,7 +354,7 @@ setup_impl_close_chain (XdpSessionDex *session)
 typedef struct _SessionImplProxyCreateData {
   XdpContext *context;
   XdpAppInfo *app_info;
-  GDBusInterfaceSkeleton *skeleton;
+  GDBusConnection *connection;
   XdpObjectPathClaim *claim;
 } SessionImplProxyCreateData;
 
@@ -336,14 +363,14 @@ session_impl_proxy_create_data_free (SessionImplProxyCreateData *data)
 {
   g_clear_pointer (&data->claim, xdp_object_path_claim_unref);
   g_clear_object (&data->app_info);
-  g_clear_object (&data->skeleton);
+  g_clear_object (&data->connection);
   g_free (data);
 }
 
 static DexFuture *
 xdp_session_dex_new_inner (XdpContext             *context,
                            XdpAppInfo             *app_info,
-                           GDBusInterfaceSkeleton *skeleton,
+                           GDBusConnection        *connection,
                            XdpDbusImplSession     *impl_session,
                            XdpObjectPathClaim     *claim)
 {
@@ -356,7 +383,7 @@ xdp_session_dex_new_inner (XdpContext             *context,
   session = g_object_new (XDP_TYPE_SESSION_DEX, NULL);
   session->context = context;
   session->app_info = g_object_ref (app_info);
-  session->skeleton = g_object_ref (skeleton);
+  session->connection = g_object_ref (connection);
   session->claim = xdp_object_path_claim_ref (claim);
   session->close_promise = dex_promise_new ();
   session->cancel_promise = dex_promise_new ();
@@ -395,7 +422,7 @@ xdp_session_dex_new_inner (XdpContext             *context,
 
   path = xdp_session_dex_get_object_path (session);
   if (!g_dbus_interface_skeleton_export (G_DBUS_INTERFACE_SKELETON (session),
-                                         g_dbus_interface_skeleton_get_connection (session->skeleton),
+                                         session->connection,
                                          path,
                                          &error))
       return dex_future_new_for_error (g_steal_pointer (&error));
@@ -417,7 +444,7 @@ on_impl_session_proxy_created (DexFuture *future,
 
   return xdp_session_dex_new_inner (data->context,
                                     data->app_info,
-                                    data->skeleton,
+                                    data->connection,
                                     impl_session,
                                     data->claim);
 }
@@ -430,6 +457,7 @@ xdp_session_dex_new (XdpContext             *context,
                      GVariant               *arg_options)
 {
   g_autoptr(XdpObjectPathClaim) claim = NULL;
+  GDBusConnection *connection = g_dbus_interface_skeleton_get_connection (skeleton);
   const char *token = NULL;
   g_autofree char *sender = NULL;
   g_autofree char *id = NULL;
@@ -478,7 +506,7 @@ xdp_session_dex_new (XdpContext             *context,
       data = g_new0 (SessionImplProxyCreateData, 1);
       data->context = context;
       data->app_info = g_object_ref (app_info);
-      data->skeleton = g_object_ref (skeleton);
+      data->connection = g_object_ref (connection);
       data->claim = g_steal_pointer (&claim);
 
       future = dex_future_then (future,
@@ -489,7 +517,7 @@ xdp_session_dex_new (XdpContext             *context,
       return g_steal_pointer (&future);
     }
 
-  return xdp_session_dex_new_inner (context, app_info, skeleton, NULL, claim);
+  return xdp_session_dex_new_inner (context, app_info, connection, NULL, claim);
 }
 
 gboolean
@@ -515,7 +543,7 @@ typedef struct _XdpSessionDexStore
   GObject parent_instance;
 
   size_t session_offset;
-  GHashTable *sessions; /* char *session_handle -> XdpSessionDex *session */
+  GHashTable *sessions;
 } XdpSessionDexStore;
 
 G_DEFINE_FINAL_TYPE (XdpSessionDexStore,
@@ -528,8 +556,21 @@ on_session_closed (XdpSessionDex *session,
 {
   XdpSessionDexStore *store = XDP_SESSION_DEX_STORE (user_data);
 
+  if (store->sessions == NULL)
+    return;
+
   g_hash_table_remove (store->sessions,
                        xdp_session_dex_get_object_path (session));
+}
+
+static XdpSessionDex *
+unwrap_session (XdpSessionDexStore *store,
+                GObject            *wrapper)
+{
+  if (store->session_offset == G_MAXSIZE)
+    return XDP_SESSION_DEX (wrapper);
+
+  return G_STRUCT_MEMBER (XdpSessionDex *, wrapper, store->session_offset);
 }
 
 void
@@ -539,8 +580,7 @@ xdp_session_dex_store_take_session (XdpSessionDexStore *store,
   g_autoptr(GObject) owned_wrapper = G_OBJECT (session_wrapper);
   XdpSessionDex *session;
 
-  session = XDP_SESSION_DEX (G_STRUCT_MEMBER_P (owned_wrapper,
-                                                store->session_offset));
+  session = unwrap_session (store, owned_wrapper);
 
   if (!session || xdp_session_dex_is_closed (session))
     return;
@@ -567,8 +607,7 @@ xdp_session_dex_store_lookup_session (XdpSessionDexStore *store,
   if (!session_wrapper)
     return NULL;
 
-  session = XDP_SESSION_DEX (G_STRUCT_MEMBER_P (session_wrapper,
-                                                store->session_offset));
+  session = unwrap_session (store, session_wrapper);
 
   if (app_info && xdp_session_dex_get_app_info (session) != app_info)
     return NULL;
@@ -602,7 +641,7 @@ xdp_session_dex_store_class_init (XdpSessionDexStoreClass *klass)
 XdpSessionDexStore *
 xdp_session_dex_store_new (void)
 {
-  return xdp_session_dex_store_new_with_offset (0);
+  return xdp_session_dex_store_new_with_offset (G_MAXSIZE);
 }
 
 XdpSessionDexStore *

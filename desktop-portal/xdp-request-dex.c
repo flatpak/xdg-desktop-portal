@@ -12,6 +12,14 @@
 #include "xdp-impl-dbus.h"
 #include "xdp-utils.h"
 
+enum
+{
+  REQUEST_CLOSED,
+  N_SIGNALS,
+};
+
+static guint signals[N_SIGNALS] = { 0 };
+
 typedef struct _XdpRequestDex
 {
   XdpDbusRequestSkeleton parent_instance;
@@ -19,12 +27,13 @@ typedef struct _XdpRequestDex
   XdpContext *context; /* (unowned) (not nullable) */
   XdpAppInfo *app_info; /* (owned) (not nullable) */
   XdpDbusImplRequest *impl_request; /* (owned) (nullable) */
-  GDBusInterfaceSkeleton *skeleton; /* (owned) (not nullable) */
+  GDBusConnection *connection; /* (owned) (not nullable) */
   XdpObjectPathClaim *claim; /* (owned) (not nullable) */
   DexPromise *close_promise; /* (owned) (not nullable) */
   DexPromise *cancel_promise; /* (owned) (not nullable) */
   gboolean exported;
   gboolean responded;
+  gboolean closed_emitted;
 } XdpRequestDex;
 
 /**
@@ -84,18 +93,31 @@ G_DEFINE_FINAL_TYPE_WITH_CODE (XdpRequestDex,
                                                       xdp_request_skeleton_iface_init))
 
 static void
+xdp_request_dex_unexport (XdpRequestDex *request)
+{
+  if (request->exported)
+    {
+      g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (request));
+      request->exported = FALSE;
+    }
+
+  if (!request->closed_emitted)
+    {
+      request->closed_emitted = TRUE;
+      g_signal_emit (request, signals[REQUEST_CLOSED], 0);
+    }
+}
+
+static void
 xdp_request_dex_on_signal_response (XdpDbusRequest *object,
                                     guint           arg_response,
                                     GVariant       *arg_results)
 {
   XdpRequestDex *request = XDP_REQUEST_DEX (object);
-  GDBusConnection *connection;
-
-  connection = g_dbus_interface_skeleton_get_connection (request->skeleton);
-  if (!connection)
+  if (!request->connection)
     return;
 
-  g_dbus_connection_emit_signal (connection,
+  g_dbus_connection_emit_signal (request->connection,
                                  xdp_app_info_get_sender (request->app_info),
                                  xdp_request_dex_get_object_path (request),
                                  DESKTOP_DBUS_IFACE ".Request",
@@ -109,21 +131,18 @@ xdp_request_dex_on_signal_response (XdpDbusRequest *object,
 void
 xdp_request_dex_close (XdpRequestDex *request)
 {
-  if (request->exported)
-    {
-      request->exported = FALSE;
-      g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (request));
-    }
-
   if (!dex_future_is_resolved (DEX_FUTURE (request->close_promise)))
     dex_promise_resolve_boolean (request->close_promise, TRUE);
+
+  if (request->exported)
+    xdp_request_dex_unexport (request);
 }
 
 static gboolean
 xdp_request_dex_handle_close (XdpDbusRequest        *object,
                               GDBusMethodInvocation *invocation)
 {
-  XdpRequestDex *request = XDP_REQUEST_DEX (object);
+  g_autoptr(XdpRequestDex) request = g_object_ref (XDP_REQUEST_DEX (object));
 
   xdp_request_dex_close (request);
   xdp_dbus_request_complete_close (XDP_DBUS_REQUEST (request), invocation);
@@ -158,7 +177,7 @@ xdp_request_dex_dispose (GObject *object)
   g_clear_pointer (&request->claim, xdp_object_path_claim_unref);
   g_clear_object (&request->app_info);
   g_clear_object (&request->impl_request);
-  g_clear_object (&request->skeleton);
+  g_clear_object (&request->connection);
 
   G_OBJECT_CLASS (xdp_request_dex_parent_class)->dispose (object);
 }
@@ -174,6 +193,13 @@ xdp_request_dex_class_init (XdpRequestDexClass *klass)
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
   object_class->dispose = xdp_request_dex_dispose;
+
+  signals[REQUEST_CLOSED] =
+    g_signal_new ("request-closed",
+                  G_TYPE_FROM_CLASS (object_class),
+                  G_SIGNAL_RUN_LAST,
+                  0, NULL, NULL, NULL,
+                  G_TYPE_NONE, 0);
 }
 
 static gboolean
@@ -325,7 +351,7 @@ setup_impl_close_chain (XdpRequestDex *request)
 typedef struct _RequestImplProxyCreateData {
   XdpContext *context;
   XdpAppInfo *app_info;
-  GDBusInterfaceSkeleton *skeleton;
+  GDBusConnection *connection;
   XdpObjectPathClaim *claim;
 } RequestImplProxyCreateData;
 
@@ -334,7 +360,7 @@ request_impl_proxy_create_data_free (RequestImplProxyCreateData *data)
 {
   g_clear_pointer (&data->claim, xdp_object_path_claim_unref);
   g_clear_object (&data->app_info);
-  g_clear_object (&data->skeleton);
+  g_clear_object (&data->connection);
   g_free (data);
 }
 
@@ -354,7 +380,7 @@ on_app_info_removed (XdpAppInfoRegistry *registry,
 static DexFuture *
 xdp_request_dex_new_inner (XdpContext             *context,
                            XdpAppInfo             *app_info,
-                           GDBusInterfaceSkeleton *skeleton,
+                           GDBusConnection        *connection,
                            XdpDbusImplRequest     *impl_request,
                            XdpObjectPathClaim     *claim)
 {
@@ -365,7 +391,7 @@ xdp_request_dex_new_inner (XdpContext             *context,
   request = g_object_new (XDP_TYPE_REQUEST_DEX, NULL);
   request->context = context;
   request->app_info = g_object_ref (app_info);
-  request->skeleton = g_object_ref (skeleton);
+  request->connection = g_object_ref (connection);
   request->claim = xdp_object_path_claim_ref (claim);
   request->close_promise = dex_promise_new ();
   request->cancel_promise = dex_promise_new ();
@@ -409,7 +435,7 @@ on_impl_request_proxy_created (DexFuture *future,
 
   return xdp_request_dex_new_inner (data->context,
                                     data->app_info,
-                                    data->skeleton,
+                                    data->connection,
                                     impl_request,
                                     data->claim);
 }
@@ -422,6 +448,7 @@ xdp_request_dex_new (XdpContext             *context,
                      GVariant               *arg_options)
 {
   g_autoptr(XdpObjectPathClaim) claim = NULL;
+  GDBusConnection *connection = g_dbus_interface_skeleton_get_connection (skeleton);
   const char *token = NULL;
   g_autofree char *sender = NULL;
   g_autofree char *id = NULL;
@@ -470,7 +497,7 @@ xdp_request_dex_new (XdpContext             *context,
       data = g_new0 (RequestImplProxyCreateData, 1);
       data->context = context;
       data->app_info = g_object_ref (app_info);
-      data->skeleton = g_object_ref (skeleton);
+      data->connection = g_object_ref (connection);
       data->claim = g_steal_pointer (&claim);
 
       future = dex_future_then (future,
@@ -481,7 +508,7 @@ xdp_request_dex_new (XdpContext             *context,
       return g_steal_pointer (&future);
     }
 
-  return xdp_request_dex_new_inner (context, app_info, skeleton, NULL, claim);
+  return xdp_request_dex_new_inner (context, app_info, connection, NULL, claim);
 }
 
 gboolean
@@ -491,7 +518,7 @@ xdp_request_dex_export (XdpRequestDex  *request,
   const char *path = xdp_request_dex_get_object_path (request);
 
   if (!g_dbus_interface_skeleton_export (G_DBUS_INTERFACE_SKELETON (request),
-                                         g_dbus_interface_skeleton_get_connection (request->skeleton),
+                                         request->connection,
                                          path,
                                          error))
     return FALSE;
@@ -515,7 +542,7 @@ xdp_request_dex_emit_response (XdpRequestDex                *request,
   if (!request->exported)
     return;
 
-  if (!g_dbus_interface_skeleton_get_connection (request->skeleton))
+  if (!request->connection)
     return;
 
   if (!results)
@@ -532,6 +559,7 @@ xdp_request_dex_emit_response (XdpRequestDex                *request,
   xdp_dbus_request_emit_response (XDP_DBUS_REQUEST (request),
                                   response,
                                   results);
+  xdp_request_dex_unexport (request);
 }
 
 const char *
