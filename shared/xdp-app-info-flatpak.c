@@ -486,19 +486,67 @@ create_usb_queries (GKeyFile *flatpak_info)
   return g_steal_pointer (&usb_queries);
 }
 
+static unsigned int
+get_entitlements_version (GKeyFile *flatpak_info)
+{
+  g_autoptr(GError) error = NULL;
+  g_auto(GStrv) versions = NULL;
+  unsigned int version = 0;
+
+  /* Flatpak treats policy values as lists, and writes the version as
+   * "version=1;". An override can add a second version to the list; use
+   * the highest one, as a higher version only takes away implicit grants.
+   * If the version can't be parsed, require explicit grants for all
+   * entitlements, instead of granting them all like version 0 does. */
+  versions = g_key_file_get_string_list (flatpak_info,
+                                         FLATPAK_METADATA_GROUP_ENTITLEMENT,
+                                         FLATPAK_METADATA_KEY_VERSION,
+                                         NULL,
+                                         &error);
+  if (!versions)
+    {
+      if (g_error_matches (error, G_KEY_FILE_ERROR,
+                           G_KEY_FILE_ERROR_GROUP_NOT_FOUND) ||
+          g_error_matches (error, G_KEY_FILE_ERROR,
+                           G_KEY_FILE_ERROR_KEY_NOT_FOUND))
+        return 0;
+
+      g_warning ("Failed to read the entitlement version: %s",
+                 error->message);
+      return G_MAXUINT;
+    }
+
+  if (!versions[0])
+    {
+      g_warning ("The entitlement version is empty");
+      return G_MAXUINT;
+    }
+
+  for (size_t i = 0; versions[i]; i++)
+    {
+      guint64 value = 0;
+
+      if (!g_ascii_string_to_unsigned (g_strstrip (versions[i]), 10,
+                                       0, G_MAXUINT, &value, &error))
+        {
+          g_warning ("Invalid entitlement version '%s': %s",
+                     versions[i], error->message);
+          return G_MAXUINT;
+        }
+
+      version = MAX (version, (unsigned int) value);
+    }
+
+  return version;
+}
+
 static XdpEntitlements *
 create_entitlements (GKeyFile *flatpak_info)
 {
   g_autoptr(XdpEntitlements) entitlements = NULL;
   g_auto(GStrv) grants = NULL;
-  unsigned int version;
 
-  version = g_key_file_get_integer (flatpak_info,
-                                    FLATPAK_METADATA_GROUP_ENTITLEMENT,
-                                    FLATPAK_METADATA_KEY_VERSION,
-                                    NULL);
-
-  entitlements = xdp_entitlements_new (version);
+  entitlements = xdp_entitlements_new (get_entitlements_version (flatpak_info));
 
   grants = g_key_file_get_string_list (flatpak_info,
                                        FLATPAK_METADATA_GROUP_ENTITLEMENT,

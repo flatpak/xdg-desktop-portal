@@ -14,11 +14,23 @@ def entitlements_good():
     yield (0, ["org.foo.bar"])
     yield (1, ["org.freedesktop.portal.Print"])
     yield (1, ["org.foo.bar", "org.freedesktop.portal.Print"])
+    # Flatpak writes policy values as lists
+    yield ("0;", [])
+    yield ("1;", ["org.freedesktop.portal.Print"])
+    yield ("invalid", ["org.freedesktop.portal.Print"])
 
 
 def entitlements_bad():
     yield (1, [])
     yield (1, ["org.foo.bar"])
+    yield ("1;", [])
+    yield ("1 ;", [])
+    yield ("0;1;", [])
+    yield ("1;0;", [])
+    # A version that can't be parsed requires explicit grants
+    yield ("invalid", [])
+    yield ("-1", [])
+    yield ("", [])
 
 
 @pytest.fixture
