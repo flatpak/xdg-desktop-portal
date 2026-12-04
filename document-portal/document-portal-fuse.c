@@ -24,6 +24,10 @@
 #include <glib/gprintf.h>
 #include <sys/file.h>
 
+#ifdef __FreeBSD__
+#include <sys/param.h>
+#endif
+
 #include "document-store.h"
 #include "xdp-utils.h"
 
@@ -3666,9 +3670,15 @@ xdp_fuse_thread (gpointer data)
   /* Options:
    *  auto_unmount: Tell fusermount to auto unmount if we die.
    */
+#if !defined(__FreeBSD__) || __FreeBSD_version >= 1600010
   static char *fusermount_argv[] = {
     "xdp-fuse", "-osubtype=portal,fsname=portal,auto_unmount",
   };
+#else
+  static char *fusermount_argv[] = {
+    "xdp-fuse", "-osubtype=portal,fsname=portal",
+  };
+#endif
   g_auto(XdpAutoFuseArgs) args =
     FUSE_ARGS_INIT (G_N_ELEMENTS (fusermount_argv), fusermount_argv);
   g_autoptr(GMutexLocker) session_locker = NULL;
@@ -3763,6 +3773,7 @@ is_fuse_disconnected_errno (int errsv)
   return errsv == ENOTCONN || errsv == ECONNABORTED;
 }
 
+#ifndef __FreeBSD__
 static MountpointState
 get_mountpoint_state (const char *path)
 {
@@ -3788,7 +3799,45 @@ get_mountpoint_state (const char *path)
 
   return MOUNTPOINT_STATE_UNMOUNTED;
 }
+#endif
 
+#ifdef __FreeBSD__
+static MountpointState
+get_mountpoint_state (const char *path, fsid_t *fsid)
+{
+  MountpointState result = MOUNTPOINT_STATE_UNMOUNTED;
+  int fd;
+  struct statfs stfs;
+
+  /* statfs succeeds on dead (but mounted) FUSE mounts.
+   * Instead, we can use open(2) as a proxy to detect a stale mount.
+   * See "fuse_vnop_open" in sys/fs/fuse/fuse_vnops.c
+   */
+  fd = TEMP_FAILURE_RETRY (open (path, O_RDONLY | O_DIRECTORY));
+  if (fd >= 0)
+    {
+      if (TEMP_FAILURE_RETRY (fstatfs (fd, &stfs)) != -1 &&
+          g_str_has_prefix (stfs.f_fstypename, "fusefs"))
+        {
+          result = MOUNTPOINT_STATE_LIVE;
+          *fsid = stfs.f_fsid;
+        }
+
+      close (fd);
+    }
+  else if ((errno == ENXIO || is_fuse_disconnected_errno (errno)) &&
+           TEMP_FAILURE_RETRY (statfs (path, &stfs)) != -1 &&
+           g_str_has_prefix (stfs.f_fstypename, "fusefs"))
+    {
+      result = MOUNTPOINT_STATE_STALE;
+      *fsid = stfs.f_fsid;
+    }
+
+  return result;
+}
+#endif
+
+#ifndef __FreeBSD__
 static void
 unmount_existing (const char *path)
 {
@@ -3803,6 +3852,21 @@ unmount_existing (const char *path)
   while (stat (path, &st) == -1 && count++ < 10)
     g_usleep (10000); /* 10ms */
 }
+#endif
+
+#ifdef __FreeBSD__
+static void
+unmount_existing (const char *path, fsid_t fsid)
+{
+  char fsidbuf[64];
+
+  snprintf (fsidbuf, sizeof (fsidbuf), "FSID:%d:%d",
+            fsid.val[0], fsid.val[1]);
+
+  if (unmount (fsidbuf, MNT_BYFSID | MNT_FORCE) < 0 && errno != ENOENT)
+    g_warning ("Failed to unmount %s: %s", path, g_strerror (errno));
+}
+#endif
 
 gboolean
 xdp_fuse_init (gboolean   replace,
@@ -3813,6 +3877,11 @@ xdp_fuse_init (gboolean   replace,
   XdpFuseThreadData thread_data = {0};
   struct rlimit rl;
   const char *path;
+  MountpointState mnt_state;
+
+#ifdef __FreeBSD__
+  fsid_t fsid;
+#endif
 
   my_uid = getuid ();
   my_gid = getgid ();
@@ -3829,7 +3898,7 @@ xdp_fuse_init (gboolean   replace,
   physical_inodes =
     g_hash_table_new_full (devino_hash, devino_equal, NULL, NULL);
 
-    /* Bump nr of filedescriptor limit to max */
+  /* Bump nr of filedescriptor limit to max */
   if (getrlimit (RLIMIT_NOFILE , &rl) == 0 &&
       rl.rlim_cur != rl.rlim_max)
     {
@@ -3838,8 +3907,13 @@ xdp_fuse_init (gboolean   replace,
     }
 
   path = xdp_fuse_get_mountpoint ();
+#ifdef __FreeBSD__
+  mnt_state = get_mountpoint_state (path, &fsid);
+#else
+  mnt_state = get_mountpoint_state (path);
+#endif
 
-  switch (get_mountpoint_state (path))
+  switch (mnt_state)
     {
     case MOUNTPOINT_STATE_UNMOUNTED:
       break;
@@ -3862,7 +3936,20 @@ xdp_fuse_init (gboolean   replace,
       G_GNUC_FALLTHROUGH;
 
     case MOUNTPOINT_STATE_STALE:
+#ifdef __FreeBSD__
+      /* In jail, not enough perms to view mount; just fail. */
+      if (fsid.val[0] == 0 && fsid.val[1] == 0)
+        {
+          g_set_error (error, XDG_DESKTOP_PORTAL_ERROR,
+                       XDG_DESKTOP_PORTAL_ERROR_FAILED,
+                       "Unable to get FSID for %s", path);
+          return FALSE;
+        }
+
+      unmount_existing (path, fsid);
+#else
       unmount_existing (path);
+#endif
       break;
     }
 
