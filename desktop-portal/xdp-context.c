@@ -21,6 +21,7 @@
 #include "input-capture.h"
 #include "location.h"
 #include "memory-monitor.h"
+#include "model-session.h"
 #include "network-monitor.h"
 #include "notification.h"
 #include "open-uri.h"
@@ -34,6 +35,7 @@
 #include "screenshot.h"
 #include "secret.h"
 #include "settings.h"
+#include "spoken-language.h"
 #include "trash.h"
 #include "usb.h"
 #include "wallpaper.h"
@@ -85,8 +87,8 @@ struct _XdpContext
 
   GCancellable *cancellable;
   GPtrArray *pending_inits; /* DexFuture */
-
   GHashTable *experimental_portals; /* char *portal_name set */
+  gboolean shutting_down;
 };
 
 G_DEFINE_FINAL_TYPE (XdpContext,
@@ -142,9 +144,19 @@ xdp_context_capture_env_overrides (const char *first_name, ...)
 }
 
 static void
+drain_portal_shutdown (void)
+{
+  while (g_main_context_iteration (NULL, FALSE))
+    ;
+  model_session_drain_control_calls ();
+}
+
+static void
 xdp_context_dispose (GObject *object)
 {
   XdpContext *context = XDP_CONTEXT (object);
+
+  context->shutting_down = TRUE;
 
   if (context->peer_disconnect_handle_id)
     {
@@ -178,8 +190,17 @@ xdp_context_dispose (GObject *object)
   g_cancellable_cancel (context->cancellable);
   g_clear_object (&context->cancellable);
 
-  while (g_main_context_iteration (NULL, FALSE))
-    ;
+  drain_portal_shutdown ();
+
+  if (context->connection != NULL)
+    {
+      static const DexAsyncPairInfo flush =
+        DEX_ASYNC_PAIR_INFO_BOOLEAN (g_dbus_connection_flush, g_dbus_connection_flush_finish);
+      g_autoptr(DexFuture) flushed = dex_future_first (
+        dex_async_pair_new (context->connection, &flush), dex_timeout_new_seconds (1), NULL);
+      while (dex_future_is_pending (flushed))
+        g_main_context_iteration (NULL, TRUE);
+    }
 
   g_clear_object (&context->portal_config);
   g_clear_object (&context->connection);
@@ -266,6 +287,13 @@ gboolean
 xdp_context_is_verbose (XdpContext *context)
 {
   return context->verbose;
+}
+
+gboolean
+xdp_context_is_cancelled (XdpContext *context)
+{
+  return context->shutting_down ||
+         g_cancellable_is_cancelled (context->cancellable);
 }
 
 XdpAppInfoRegistry *
@@ -634,6 +662,7 @@ xdp_context_register (XdpContext       *context,
   init_wallpaper (context);
   init_portal_in_fiber (context, init_account);
   init_email (context);
+  init_spoken_language (context);
   init_portal_in_fiber (context, init_global_shortcuts);
   init_dynamic_launcher (context);
   init_screen_cast (context);
