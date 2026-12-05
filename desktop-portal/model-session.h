@@ -100,4 +100,5 @@ gboolean model_request_emit_session_response (ModelRequest  *request,
 gboolean model_session_open (ModelSession *session, ModelRequest *request,
                              const char *parent_window, const char *instructions);
 
+void model_request_set_media_paths (ModelRequest *request, JsonObject *args, GPtrArray *fds);
 void model_request_set_media_path (ModelRequest *request, JsonObject *args, const char *name, XdpSealedFd *fd);

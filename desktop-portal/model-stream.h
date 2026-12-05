@@ -10,3 +10,4 @@ void model_request_run (ModelRequest *request, ModelSession *session, const char
 
 gboolean model_stream_call (ModelRequest *request, const char *method, JsonObject *args, gboolean streaming,
                             gboolean retain_until_reply, DexFuture *closed, GError **error);
+void model_report_clip_error (GError **error, unsigned int count);

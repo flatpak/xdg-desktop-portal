@@ -25,7 +25,8 @@
       signals before the call. CreateSession also accepts
       ``session_handle_token``, a caller-chosen object-path token used to
       predict the Session path returned as ``session_handle`` in the request
-      response. StreamTranscribe also accepts ``source_language_hint`` and ``execution_mode``
+      response. StreamTranscribe and StreamTranscribeClips also accept the string
+      options ``source_language_hint`` and ``execution_mode``
       (``interactive`` or ``background``). StreamSynthesize accepts ``voice_id``,
       ``language_hint``, and ``execution_mode``. Hints and voice IDs default to
       empty strings, and ``execution_mode`` defaults to ``interactive``. Other option keys are reserved.
@@ -134,6 +135,48 @@
       <arg type="o" name="handle" direction="out"/>
     </method>
 
+    <!--
+        StreamTranscribeClips:
+        @session_handle: A transcription or translation session
+        @audio_fds: One to eight sealable memfds containing independent nonempty mono 16 kHz f32le recordings, at most 64 MiB combined
+        @options: Same options and defaults as StreamTranscribe, applied to all clips
+        @handle: Object path for the Request representing the batch
+
+        Invalid descriptor lengths or a batch over 64 MiB raise
+        ``org.freedesktop.portal.Error.InvalidArgument`` before a Request is
+        created. An unsupported language hint reported during transcription
+        returns ``org.freedesktop.portal.Error.UnsupportedLanguage`` in the
+        Request response's ``error_name``. On failure, completed clips remain
+        valid and later clips are skipped. The Request response terminates the
+        batch. Available since version 2.
+    -->
+    <method name="StreamTranscribeClips">
+      <annotation name="org.gtk.GDBus.C.UnixFD" value="true"/>
+      <arg type="o" name="session_handle" direction="in"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.In1" value="QList&lt;QDBusUnixFileDescriptor&gt;"/>
+      <arg type="ah" name="audio_fds" direction="in"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.In2" value="QVariantMap"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="o" name="handle" direction="out"/>
+    </method>
+    <!--
+        ClipTranscriptionReceived:
+        @request_handle: Request that produced this event
+        @session_handle: SpokenLanguage session used by the request
+        @clip_index: Zero-based position in the input array
+        @text: Next transcript or translation segment
+        @clip_done: Whether this is the last event for this clip
+
+        Clips are emitted in input order. Each completed clip has one
+        clip_done event, even when its text is empty. Available since version 2.
+    -->
+    <signal name="ClipTranscriptionReceived">
+      <arg type="o" name="request_handle"/>
+      <arg type="o" name="session_handle"/>
+      <arg type="u" name="clip_index"/>
+      <arg type="s" name="text"/>
+      <arg type="b" name="clip_done"/>
+    </signal>
     <!--
         StreamSynthesize:
         @session_handle: A synthesis session returned by CreateSession

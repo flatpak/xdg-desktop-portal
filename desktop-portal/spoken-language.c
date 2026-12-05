@@ -6,6 +6,10 @@
 
 #include "spoken-language.h"
 
+#include <errno.h>
+#include <stdint.h>
+#include <sys/stat.h>
+
 #include <gio/gio.h>
 #include <gio/gunixfdlist.h>
 
@@ -230,8 +234,13 @@ handle_spoken_language_stream_transcribe (XdpDbusSpokenLanguage1 *object,
   g_autoptr(ModelRequest) request = NULL;
   g_autoptr(JsonObject) options = NULL;
   g_autoptr(XdpSealedFd) sealed_audio = NULL;
+  g_autoptr(GPtrArray) clips = NULL;
+  gboolean batch;
+  const char *method;
   g_autoptr(GError) error = NULL;
 
+  batch = g_variant_is_of_type (arg_audio_fd, G_VARIANT_TYPE ("ah"));
+  method = batch ? "StreamTranscribeClips" : "StreamTranscribe";
   session = model_session_lookup (spoken_language->sessions,
                                   invocation,
                                   arg_session_handle);
@@ -240,7 +249,7 @@ handle_spoken_language_stream_transcribe (XdpDbusSpokenLanguage1 *object,
 
   if (!model_session_ensure_use_case (invocation,
                                       session,
-                                      "StreamTranscribe",
+                                      method,
                                        spoken_language_transcribe_use_cases))
     return G_DBUS_METHOD_INVOCATION_HANDLED;
 
@@ -251,8 +260,50 @@ handle_spoken_language_stream_transcribe (XdpDbusSpokenLanguage1 *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  sealed_audio = model_seal_fd (arg_audio_fd, fd_list, &error);
-  if (!sealed_audio)
+  if (batch)
+    {
+      size_t count;
+
+      count = g_variant_n_children (arg_audio_fd);
+      if (count < 1 || count > 8)
+        {
+          g_dbus_method_invocation_return_error_literal (invocation, XDG_DESKTOP_PORTAL_ERROR,
+                                                         XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT,
+                                                         "Expected one to eight audio clips");
+          return G_DBUS_METHOD_INVOCATION_HANDLED;
+        }
+      uint64_t remaining = 64 * 1024 * 1024;
+      clips = g_ptr_array_new_with_free_func (g_object_unref);
+      for (size_t i = 0; i < count; i++)
+        {
+          g_autoptr(GVariant) handle = NULL;
+          g_autoptr(XdpSealedFd) clip = NULL;
+          struct stat st;
+
+          handle = g_variant_get_child_value (arg_audio_fd, i);
+          clip = model_seal_fd (handle, fd_list, &error);
+          if (!clip || fstat (xdp_sealed_fd_get_fd (clip), &st) < 0)
+            {
+              g_debug ("Could not inspect clip %zu: %s", i, error ? error->message : g_strerror (errno));
+              g_dbus_method_invocation_return_error (invocation, XDG_DESKTOP_PORTAL_ERROR,
+                                                     XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT,
+                                                     "clip %zu: expected a readable, sealable descriptor", i);
+              return G_DBUS_METHOD_INVOCATION_HANDLED;
+            }
+          if (st.st_size <= 0 || st.st_size % 4 || (uint64_t) st.st_size > remaining)
+            {
+              g_dbus_method_invocation_return_error (invocation, XDG_DESKTOP_PORTAL_ERROR,
+                                                     XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT,
+                                                     "clip %zu: expected nonempty f32le samples within the batch size limit", i);
+              return G_DBUS_METHOD_INVOCATION_HANDLED;
+            }
+          remaining -= st.st_size;
+          g_ptr_array_add (clips, g_steal_pointer (&clip));
+        }
+    }
+  else
+    sealed_audio = model_seal_fd (arg_audio_fd, fd_list, &error);
+  if (error)
     {
       g_dbus_method_invocation_return_gerror (invocation, error);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
@@ -272,13 +323,19 @@ handle_spoken_language_stream_transcribe (XdpDbusSpokenLanguage1 *object,
 
   g_autoptr(JsonObject) args = json_object_new ();
   json_object_set_object_member (args, "options", g_steal_pointer (&options));
-  model_request_set_media_path (request, args, "audio_path", sealed_audio);
-  xdp_dbus_spoken_language1_complete_stream_transcribe (
-    object,
-    invocation,
-    NULL,
-    model_request_get_handle (request));
-  model_request_run (request, session, "StreamTranscribe", args);
+  if (batch)
+    {
+      model_request_set_media_paths (request, args, clips);
+      xdp_dbus_spoken_language1_complete_stream_transcribe_clips (
+        object, invocation, NULL, model_request_get_handle (request));
+    }
+  else
+    {
+      model_request_set_media_path (request, args, "audio_path", sealed_audio);
+      xdp_dbus_spoken_language1_complete_stream_transcribe (
+        object, invocation, NULL, model_request_get_handle (request));
+    }
+  model_request_run (request, session, method, args);
 
   return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
@@ -379,6 +436,7 @@ spoken_language_iface_init (XdpDbusSpokenLanguage1Iface *iface)
   iface->handle_create_session = handle_spoken_language_create_session;
   iface->handle_prewarm = handle_spoken_language_prewarm;
   iface->handle_stream_transcribe = handle_spoken_language_stream_transcribe;
+  iface->handle_stream_transcribe_clips = handle_spoken_language_stream_transcribe;
   iface->handle_stream_synthesize = handle_spoken_language_stream_synthesize;
 }
 
@@ -414,7 +472,7 @@ spoken_language_new (XdpContext *context)
   spoken_language->context = context;
   spoken_language->sessions = model_session_store_new ();
 
-  xdp_dbus_spoken_language1_set_version (XDP_DBUS_SPOKEN_LANGUAGE1 (spoken_language), 1);
+  xdp_dbus_spoken_language1_set_version (XDP_DBUS_SPOKEN_LANGUAGE1 (spoken_language), 2);
 
   return spoken_language;
 }

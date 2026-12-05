@@ -3,6 +3,7 @@
  */
 #include "config.h"
 #include "model-stream.h"
+#include "xdp-utils.h"
 
 typedef struct {
   ModelRequest *request;
@@ -11,6 +12,8 @@ typedef struct {
   const char *session;
   int64_t rate;
   int64_t channels;
+  unsigned clip_count;
+  unsigned next_clip;
 } Stream;
 
 static gboolean
@@ -86,6 +89,29 @@ on_reply (JsonObject *reply, gboolean final, gpointer data, GError **error)
                ? audio_reply (s, json_node_get_object (chunk), final, error)
                : invalid_audio (error, "Missing audio chunk");
     }
+  if (g_str_equal (s->method, "StreamTranscribeClips"))
+    {
+      JsonNode *index;
+      const char *text;
+      JsonNode *done;
+      gboolean clip_done;
+
+      index = json_object_get_member (reply, "clip_index");
+      text = string_member (reply, "token", NULL);
+      done = json_object_get_member (reply, "clip_done");
+      if (!index || json_node_get_value_type (index) != G_TYPE_INT64 ||
+          json_node_get_int (index) != s->next_clip || !text || !done ||
+          json_node_get_value_type (done) != G_TYPE_BOOLEAN)
+        return invalid (error, "Invalid clip transcription event");
+      clip_done = json_node_get_boolean (done);
+      if (final != (clip_done && s->next_clip + 1 == s->clip_count))
+        return invalid (error, "Unexpected end of clip transcription");
+      model_request_emit_signal (s->request, "ClipTranscriptionReceived",
+                                 g_variant_new ("(oousb)", s->handle, s->session, s->next_clip, text, clip_done));
+      if (clip_done)
+        s->next_clip++;
+      return TRUE;
+    }
   if (g_str_equal (s->method, "StreamTranscribe"))
     {
       const char *token = json_object_get_string_member_with_default (reply, "token", NULL);
@@ -109,6 +135,52 @@ forward_reply (JsonObject *reply, gboolean final, gpointer data, GError **error)
   return model_request_flush (stream->request, error);
 }
 
+void
+model_report_clip_error (GError **error, unsigned int count)
+{
+  g_autoptr(GError) cause = NULL;
+  g_autofree char *name = NULL;
+  const char *message = "Transcription failed";
+  XdgDesktopPortalErrorEnum code = XDG_DESKTOP_PORTAL_ERROR_FAILED;
+
+  cause = g_steal_pointer (error);
+  name = g_dbus_error_get_remote_error (cause);
+  g_debug ("Batch transcription failed: %s", cause->message);
+  if (g_error_matches (cause, G_IO_ERROR, G_IO_ERROR_CANCELLED) ||
+      g_strcmp0 (name, "aileron.Inference.RequestCancelled") == 0)
+    {
+      code = XDG_DESKTOP_PORTAL_ERROR_CANCELLED;
+      message = "Transcription cancelled";
+    }
+  else if (g_strcmp0 (name, "aileron.Inference.UnsupportedLanguage") == 0)
+    {
+      code = XDG_DESKTOP_PORTAL_ERROR_UNSUPPORTED_LANGUAGE;
+      message = "Unsupported language";
+    }
+  else if (g_strcmp0 (name, "aileron.Inference.InvalidInput") == 0)
+    {
+      code = XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT;
+      message = "Invalid transcription input";
+    }
+  else if (g_strcmp0 (name, "aileron.Inference.SafetyRefusal") == 0)
+    {
+      code = XDG_DESKTOP_PORTAL_ERROR_SAFETY_REFUSAL;
+      message = "Transcription refused";
+    }
+  else if (g_strcmp0 (name, "aileron.Inference.ContextWindowExceeded") == 0)
+    {
+      code = XDG_DESKTOP_PORTAL_ERROR_CONTEXT_WINDOW_EXCEEDED;
+      message = "Input exceeds the context window";
+    }
+  g_dbus_error_strip_remote_error (cause);
+  if (g_str_has_prefix (cause->message, "clip ") &&
+      cause->message[5] >= '0' && cause->message[5] < '0' + (int) count &&
+      cause->message[6] == ':')
+    g_set_error (error, XDG_DESKTOP_PORTAL_ERROR, code, "clip %c: %s", cause->message[5], message);
+  else
+    g_set_error_literal (error, XDG_DESKTOP_PORTAL_ERROR, code, message);
+}
+
 gboolean
 model_stream_call (ModelRequest *request, const char *method, JsonObject *args, gboolean streaming,
                    gboolean retain_until_reply, DexFuture *closed, GError **error)
@@ -117,6 +189,8 @@ model_stream_call (ModelRequest *request, const char *method, JsonObject *args, 
   Stream stream = { .request = request, .method = method,
                     .handle = model_request_get_handle (request),
                     .session = model_request_get_session_handle (request) };
+  if (g_str_equal (method, "StreamTranscribeClips"))
+    stream.clip_count = json_array_get_length (json_object_get_array_member (args, "media_paths"));
   return model_varlink_call (name, args, streaming, retain_until_reply,
                              closed, forward_reply, &stream, error);
 }
