@@ -234,6 +234,34 @@ test_take_memfd (void)
   g_assert_null (sealed_fd);
 }
 
+static void
+test_app_id_to_object_path (void)
+{
+  struct {
+    const char *app_id;
+    const char *path;
+  } tests[] = {
+    { "org.example.App", "/org/example/App" },
+    { "org.example.Text-To-Speech", "/org/example/Text_To_Speech" },
+    { "org.example_1.App", "/org/example_1/App" },
+    { "", NULL },
+    { "org", NULL },
+    { "org..App", NULL },
+    { ".org.example.App", NULL },
+    { "org.example.App.", NULL },
+    { "org.1example.App", NULL },
+    { ":1.42", NULL },
+    { "org/example/App", NULL },
+  };
+
+  for (size_t i = 0; i < G_N_ELEMENTS (tests); i++)
+    {
+      g_autofree char *path = xdp_app_id_to_object_path (tests[i].app_id);
+
+      g_assert_cmpstr (path, ==, tests[i].path);
+    }
+}
+
 int main (int argc, char **argv)
 {
   g_test_init (&argc, &argv, NULL);
@@ -245,6 +273,7 @@ int main (int argc, char **argv)
   g_test_add_func ("/sealed-fd/take-memfd", test_take_memfd);
 #if HAVE_LIBSYSTEMD
   g_test_add_func ("/app-id-via-systemd-unit", test_app_id_via_systemd_unit);
+  g_test_add_func ("/app-id-to-object-path", test_app_id_to_object_path);
 #endif
   return g_test_run ();
 }
