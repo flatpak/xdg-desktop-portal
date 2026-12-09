@@ -626,7 +626,7 @@ xdp_context_register (XdpContext       *context,
   init_notification (context);
   init_inhibit (context);
 #if HAVE_GEOCLUE
-  init_location (context);
+  init_portal_in_fiber (context, init_location);
 #endif
   init_camera (context);
   init_portal_in_fiber (context, init_screenshot);
