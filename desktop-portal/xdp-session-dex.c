@@ -569,6 +569,12 @@ xdp_session_dex_get_object_path (XdpSessionDex *session)
   return xdp_object_path_claim_get_path (session->claim);
 }
 
+GDBusConnection *
+xdp_session_dex_get_connection (XdpSessionDex *session)
+{
+  return g_dbus_interface_skeleton_get_connection (session->skeleton);
+}
+
 /**
  * XdpSessionDexStore:
  *
@@ -673,6 +679,37 @@ xdp_session_dex_store_lookup_session (XdpSessionDexStore *store,
     return NULL;
 
   return store->ref (session_wrapper);
+}
+
+/**
+ * xdp_session_dex_store_foreach:
+ * @store: a #XdpSessionDexStore
+ * @func: the function to call for each session
+ * @user_data: user data to pass to @func
+ *
+ * Calls @func for each session in @store, with the session wrapper as
+ * stored. @func may close sessions; it is called for every session that was
+ * in the store when the iteration started.
+ */
+void
+xdp_session_dex_store_foreach (XdpSessionDexStore    *store,
+                               XdpSessionDexStoreFunc func,
+                               gpointer               user_data)
+{
+  g_autoptr (GPtrArray) session_wrappers = NULL;
+  GHashTableIter iter;
+  gpointer session_wrapper;
+
+  /* Iterate over a snapshot, since func might close sessions, which removes
+   * them from the table */
+  session_wrappers = g_ptr_array_new_full (g_hash_table_size (store->sessions), store->unref);
+
+  g_hash_table_iter_init (&iter, store->sessions);
+  while (g_hash_table_iter_next (&iter, NULL, &session_wrapper))
+    g_ptr_array_add (session_wrappers, store->ref (session_wrapper));
+
+  for (size_t i = 0; i < session_wrappers->len; i++)
+    func (g_ptr_array_index (session_wrappers, i), user_data);
 }
 
 static void

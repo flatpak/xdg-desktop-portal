@@ -464,6 +464,34 @@ xdp_is_valid_app_id (const char *string)
   return TRUE;
 }
 
+/**
+ * xdp_app_id_to_object_path:
+ * @app_id: an application ID
+ *
+ * Derives the object path at which a D-Bus activatable application exports
+ * its interfaces, as defined by the Desktop Entry Specification: '.' is
+ * replaced by '/', '-' by '_', and a '/' is prepended.
+ *
+ * Returns: (transfer full) (nullable): the object path, or %NULL if @app_id
+ *   is not a valid well-known D-Bus name
+ */
+char *
+xdp_app_id_to_object_path (const char *app_id)
+{
+  char *path;
+
+  g_return_val_if_fail (app_id != NULL, NULL);
+
+  if (!g_dbus_is_name (app_id) || g_dbus_is_unique_name (app_id))
+    return NULL;
+
+  path = g_strconcat ("/", app_id, NULL);
+  g_strdelimit (path, ".", '/');
+  g_strdelimit (path, "-", '_');
+
+  return path;
+}
+
 gboolean
 xdp_is_valid_token (const char *string)
 {

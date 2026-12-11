@@ -3,11 +3,13 @@
 #
 # This file is formatted with Python Black
 
+import json
 import logging
 import os
 import subprocess
+import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, IntEnum
 from itertools import count
 from pathlib import Path
@@ -250,6 +252,173 @@ def check_version(bus: dbus.Bus, portal_name: str, expected_version: int):
 def desktop_files_path() -> Path:
     """Returns the default path for desktop files"""
     return Path(os.environ["XDG_DATA_HOME"]) / "applications"
+
+
+@dataclass
+class App:
+    """
+    An app that can be installed into, and uninstalled from, an AppStore.
+
+    The same App can be installed into a store again after it was uninstalled.
+    """
+
+    app_id: str
+    name: str | None = None
+    exec_: str = "/bin/true"
+    implements: list[str] = field(default_factory=list)
+    mime_types: list[str] = field(default_factory=list)
+    icon: str | None = None
+    no_display: bool = False
+    dbus_activatable: bool = False
+    extra_desktop_keys: dict[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def from_template(
+        cls,
+        app_id: str,
+        template: str,
+        *,
+        dbusmock_params: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> "App":
+        """
+        Creates a hidden, D-Bus activatable app which runs the dbusmock
+        template tests/templates/{template}.py when activated.
+        """
+        template_path = Path(__file__).resolve().parent / "templates" / f"{template}.py"
+        repo_root = Path(__file__).resolve().parent.parent
+        exec_ = (
+            f"/usr/bin/env PYTHONPATH={repo_root}"
+            f" {sys.executable} -m dbusmock -l /dev/stderr -t {template_path}"
+            f" -p '{json.dumps(dbusmock_params or {})}'"
+        )
+        return cls(
+            app_id,
+            exec_=exec_,
+            no_display=True,
+            dbus_activatable=True,
+            **kwargs,
+        )
+
+
+class AppStore:
+    """
+    Simulates app installations in a test XDG data directory.
+
+    Manages desktop files, D-Bus service files, icons, and cache files
+    (intent.cache, mimeinfo.cache) as a real package manager would.
+    """
+
+    def __init__(
+        self,
+        data_home: Path | None = None,
+        dbus_service_dir: Path | None = None,
+    ):
+        self._data_home = data_home or Path(os.environ["XDG_DATA_HOME"])
+        self._dbus_service_dir = dbus_service_dir
+        self._apps: dict[str, App] = {}
+
+    @property
+    def applications_dir(self) -> Path:
+        return self._data_home / "applications"
+
+    def __contains__(self, app: App) -> bool:
+        return self._apps.get(app.app_id) is app
+
+    def install(self, app: App) -> None:
+        """
+        Installs the app, replacing an installed app with the same app ID.
+        """
+        if app.app_id in self._apps:
+            self._remove_files(self._apps[app.app_id])
+
+        self._apps[app.app_id] = app
+        self._write_desktop_file(app)
+        if app.dbus_activatable:
+            self._write_service_file(app)
+        self._update_intent_cache()
+        self._update_mime_cache()
+
+    def uninstall(self, app: App) -> None:
+        if app not in self:
+            raise ValueError(f"{app.app_id} is not installed")
+
+        del self._apps[app.app_id]
+        self._remove_files(app)
+        self._update_intent_cache()
+        self._update_mime_cache()
+
+    def _remove_files(self, app: App) -> None:
+        (self.applications_dir / f"{app.app_id}.desktop").unlink(missing_ok=True)
+
+        service_file = self._data_home / "dbus-1" / "services" / f"{app.app_id}.service"
+        service_file.unlink(missing_ok=True)
+        if self._dbus_service_dir:
+            (self._dbus_service_dir / f"{app.app_id}.service").unlink(missing_ok=True)
+
+    def _write_desktop_file(self, app: App) -> None:
+        self.applications_dir.mkdir(parents=True, exist_ok=True)
+
+        lines = [
+            "[Desktop Entry]",
+            "Type=Application",
+            f"Name={app.name or app.app_id}",
+            f"Exec={app.exec_}",
+        ]
+        if app.no_display:
+            lines.append("NoDisplay=true")
+        if app.dbus_activatable:
+            lines.append("DBusActivatable=true")
+        if app.icon:
+            lines.append(f"Icon={app.icon}")
+        if app.implements:
+            lines.append(f"Implements={';'.join(app.implements)};")
+        if app.mime_types:
+            lines.append(f"MimeType={';'.join(app.mime_types)};")
+        for key, value in app.extra_desktop_keys.items():
+            lines.append(f"{key}={value}")
+
+        (self.applications_dir / f"{app.app_id}.desktop").write_text(
+            "\n".join(lines) + "\n"
+        )
+
+    def _write_service_file(self, app: App) -> None:
+        content = f"[D-BUS Service]\nName={app.app_id}\nExec={app.exec_}\n"
+        services_dir = self._data_home / "dbus-1" / "services"
+        services_dir.mkdir(parents=True, exist_ok=True)
+        (services_dir / f"{app.app_id}.service").write_text(content)
+        if self._dbus_service_dir:
+            (self._dbus_service_dir / f"{app.app_id}.service").write_text(content)
+
+    def _update_intent_cache(self) -> None:
+        intents: dict[str, list[str]] = {}
+        for app_id, app in self._apps.items():
+            for interface in app.implements:
+                intents.setdefault(interface, []).append(f"{app_id}.desktop")
+
+        cache = self.applications_dir / "intent.cache"
+        if not intents:
+            cache.unlink(missing_ok=True)
+            return
+
+        self.applications_dir.mkdir(parents=True, exist_ok=True)
+        lines = ["[Intent Cache]"]
+        for interface, ids in sorted(intents.items()):
+            lines.append(f"{interface}={';'.join(ids)};")
+        cache.write_text("\n".join(lines) + "\n")
+
+    def _update_mime_cache(self) -> None:
+        mimes: dict[str, list[str]] = {}
+        for app_id, app in self._apps.items():
+            for mt in app.mime_types:
+                mimes.setdefault(mt, []).append(f"{app_id}.desktop")
+
+        cache = self.applications_dir / "mimeinfo.cache"
+        self.applications_dir.mkdir(parents=True, exist_ok=True)
+        lines = ["[MIME Cache]"]
+        for mt, ids in sorted(mimes.items()):
+            lines.append(f"{mt}={';'.join(ids)};")
+        cache.write_text("\n".join(lines) + "\n")
 
 
 @dataclass

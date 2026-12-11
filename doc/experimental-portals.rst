@@ -17,14 +17,17 @@ Interface Naming Conventions
 
 Experimental portal frontends must follow the following conventions:
 
-- The interface name must follow the pattern
-  ``org.freedesktop.portal.experimental.{Name}{N}``, where
-  ``{N}`` is a number that increments on breaking changes to the
-  experimental portal.
+- The interface name of the first revision of an experimental portal must
+  follow the pattern ``org.freedesktop.portal.experimental.{Name}``.
+- Breaking changes to the experimental portal must use a new interface name
+  following the pattern ``org.freedesktop.portal.experimental.{Name}{N}``,
+  where ``{N}`` starts at ``2`` and increments with each further breaking
+  change. Clients written for an earlier revision then fail to find the
+  interface, instead of calling it incorrectly.
 - As with stable portals, the ``version`` property is a number that increments
   with non-breaking changes to the portal.
 - When the portal is promoted to stable, the ``.experimental`` prefix and
-  ``{N}`` suffix in the interface name will be dropped, and the
+  ``{N}`` suffix, if any, in the interface name will be dropped, and the
   ``version`` property will be reset to ``1``.
 
 Experimental Merge Requirements
@@ -58,5 +61,5 @@ In order to be promoted to stable, the experimental portal must:
 - Go through final review by the committers, including frontend code and
   documentation for both the frontend and backend.
 - Be implemented and merged into at least one major backend implementation.
-- Drop the version suffix in the interface and reset the ``version`` property to
-  ``1``.
+- Drop the version suffix, if any, in the interface and reset the ``version``
+  property to ``1``.
