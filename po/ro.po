@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-06-17 18:19+0200\n"
+"POT-Creation-Date: 2026-12-15 01:55+0100\n"
 "PO-Revision-Date: 2022-02-18 10:51+0000\n"
 "Last-Translator: Sergiu Bivol <sergiu@cip.md>\n"
 "Language-Team: Romanian\n"
@@ -46,7 +46,7 @@ msgstr ""
 msgid "Don't allow"
 msgstr "Nu permite"
 
-#: src/background.c:953 src/screenshot.c:275 src/wallpaper.c:192
+#: src/background.c:953 src/screenshot.c:279 src/wallpaper.c:192
 msgid "Allow"
 msgstr "Permite"
 
@@ -70,148 +70,148 @@ msgstr "Permiteți %s să ruleze în fundal?"
 msgid "An app wants to access the camera"
 msgstr "O aplicație vrea să vă folosească camera."
 
-#: src/camera.c:114 src/screenshot.c:327 src/wallpaper.c:208
+#: src/camera.c:114 src/screenshot.c:331 src/wallpaper.c:208
 #, fuzzy
 msgid "This permission can be changed at any time from the privacy settings"
 msgstr ""
 "Această permisiune poate fi schimbată oricând din configurările de "
 "confidențialitate."
 
-#: src/dynamic-launcher.c:127
+#: src/dynamic-launcher.c:125
 #, c-format
 msgid "Desktop file id missing .desktop suffix: %s"
 msgstr ""
 
-#: src/dynamic-launcher.c:138
+#: src/dynamic-launcher.c:136
 #, c-format
 msgid "Desktop file id is not valid"
 msgstr ""
 
-#: src/dynamic-launcher.c:316
+#: src/dynamic-launcher.c:314
 #, c-format
 msgid "Desktop entry given to Install() not a valid key file"
 msgstr ""
 
-#: src/dynamic-launcher.c:329
+#: src/dynamic-launcher.c:327
 #, c-format
 msgid "Desktop entry given to Install() must have exactly one group"
 msgstr ""
 
-#: src/dynamic-launcher.c:368
+#: src/dynamic-launcher.c:365
 #, c-format
 msgid "Token given is invalid: %s"
 msgstr ""
 
-#: src/dynamic-launcher.c:411
+#: src/dynamic-launcher.c:408
 #, c-format
 msgid "Desktop entry given to Install() not valid"
 msgstr ""
 
-#: src/dynamic-launcher.c:420 src/dynamic-launcher.c:896
-#: src/dynamic-launcher.c:945
+#: src/dynamic-launcher.c:417 src/dynamic-launcher.c:883
+#: src/dynamic-launcher.c:932
 #, c-format
 msgid "Desktop file exceeds max size (%d): %s"
 msgstr ""
 
-#: src/dynamic-launcher.c:618
+#: src/dynamic-launcher.c:607
 #, c-format
 msgid "Given URI is invalid: %s"
 msgstr ""
 
-#: src/dynamic-launcher.c:640
+#: src/dynamic-launcher.c:629
 #, c-format
 msgid "Invalid launcher type: %x"
 msgstr ""
 
-#: src/dynamic-launcher.c:647
+#: src/dynamic-launcher.c:636
 #, c-format
 msgid "Unsupported launcher type: %x"
 msgstr ""
 
-#: src/dynamic-launcher.c:713 src/dynamic-launcher.c:788
+#: src/dynamic-launcher.c:702 src/dynamic-launcher.c:777
 msgid "Dynamic launcher icon failed validation"
 msgstr ""
 
-#: src/dynamic-launcher.c:806
+#: src/dynamic-launcher.c:793
 #, c-format
 msgid "RequestInstallToken() not allowed for app id %s"
 msgstr ""
 
-#: src/dynamic-launcher.c:985
+#: src/dynamic-launcher.c:972
 #, c-format
 msgid "Desktop file '%s' icon at unrecognized path"
 msgstr ""
 
-#: src/dynamic-launcher.c:1008
+#: src/dynamic-launcher.c:995
 #, c-format
 msgid "Desktop file '%s' icon failed to serialize"
 msgstr ""
 
-#: src/dynamic-launcher.c:1047
+#: src/dynamic-launcher.c:1035
 #, c-format
 msgid "No dynamic launcher exists with id '%s'"
 msgstr ""
 
-#: src/dynamic-launcher.c:1066
+#: src/dynamic-launcher.c:1052
 #, c-format
 msgid "Failed to create GDesktopAppInfo for launcher with id '%s'"
 msgstr ""
 
-#: src/location.c:555
+#: src/location.c:591
 msgid "Deny Access"
 msgstr "Refuză accesul"
 
-#: src/location.c:557
+#: src/location.c:593
 msgid "Grant Access"
 msgstr "Permite accesul"
 
-#: src/location.c:563
+#: src/location.c:599
 #, fuzzy, c-format
 msgid "Allow %s to Access Your Location?"
 msgstr "Permiteți accesul %s la localizare?"
 
-#: src/location.c:573
+#: src/location.c:609
 #, fuzzy, c-format
 msgid "%s wants to use your location"
 msgstr "%s vrea să vă folosească localizarea."
 
-#: src/location.c:579
+#: src/location.c:615
 #, fuzzy
 msgid "Allow Apps to Access Your Location?"
 msgstr "Permiteți accesul %s la localizare?"
 
-#: src/location.c:580
+#: src/location.c:616
 #, fuzzy
 msgid "An app wants to use your location"
 msgstr "O aplicație vrea să vă folosească localizarea."
 
-#: src/location.c:583
+#: src/location.c:619
 #, fuzzy
 msgid "Location access can be changed at any time from the privacy settings"
 msgstr ""
 "Accesul la localizare poate fi schimbat oricând din configurările de "
 "confidențialitate."
 
-#: src/screenshot.c:273 src/wallpaper.c:190
+#: src/screenshot.c:277 src/wallpaper.c:190
 msgid "Deny"
 msgstr "Refuză"
 
-#: src/screenshot.c:299
+#: src/screenshot.c:303
 #, fuzzy, c-format
 msgid "Allow %s to Take Screenshots?"
 msgstr "Permiteți %s să stabilească fundaluri?"
 
-#: src/screenshot.c:300
+#: src/screenshot.c:304
 #, fuzzy, c-format
 msgid "%s wants to take screenshots at any time"
 msgstr "O aplicație vrea să vă folosească microfonul."
 
-#: src/screenshot.c:304
+#: src/screenshot.c:308
 #, fuzzy, c-format
 msgid "Allow %s to Take a Screenshot?"
 msgstr "Permiteți %s să stabilească fundaluri?"
 
-#: src/screenshot.c:305
+#: src/screenshot.c:309
 #, fuzzy, c-format
 msgid "%s wants to take a screenshot"
 msgstr "Permiteți %s să stabilească fundaluri?"
@@ -219,22 +219,22 @@ msgstr "Permiteți %s să stabilească fundaluri?"
 #. Note: this will set the screenshot permission for all unsandboxed
 #. * apps for which an app ID can't be determined.
 #.
-#: src/screenshot.c:316
+#: src/screenshot.c:320
 #, fuzzy
 msgid "Allow Apps to Take Screenshots?"
 msgstr "Permiteți %s să stabilească fundaluri?"
 
-#: src/screenshot.c:317
+#: src/screenshot.c:321
 #, fuzzy
 msgid "An app wants to take screenshots at any time"
 msgstr "O aplicație vrea să vă folosească microfonul."
 
-#: src/screenshot.c:321
+#: src/screenshot.c:325
 #, fuzzy
 msgid "Allow to Take a Screenshot?"
 msgstr "Permiteți %s să stabilească fundaluri?"
 
-#: src/screenshot.c:322
+#: src/screenshot.c:326
 #, fuzzy
 msgid "An app wants to take a screenshot"
 msgstr "O aplicație vrea să vă folosească camera."
