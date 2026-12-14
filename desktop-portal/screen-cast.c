@@ -297,6 +297,7 @@ handle_create_session (XdpDbusScreenCast *object,
                                                   &error));
   if (!session)
     {
+      xdp_request_unexport (request);
       g_dbus_method_invocation_return_gerror (invocation, error);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
