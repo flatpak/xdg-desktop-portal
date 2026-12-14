@@ -117,6 +117,14 @@ class TestScreenCast:
         method_calls = mock_intf.GetMethodCalls("SelectSources")
         assert len(method_calls) == 0
 
+        # The failed request must not stay exported on the bus
+        with pytest.raises(dbus.exceptions.DBusException) as req_excinfo:
+            request.request_interface.Close()
+        assert (
+            req_excinfo.value.get_dbus_name()
+            == "org.freedesktop.DBus.Error.UnknownMethod"
+        )
+
         # Check that the portal is still alive and responsive.
         xdp.check_version(dbus_con, "ScreenCast", 6)
 
