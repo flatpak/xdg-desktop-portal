@@ -186,7 +186,14 @@ config_h.set10('HAVE_GUDEV', have_gudev)
 # Added in libfuse 3.16
 config_h.set10(
   'HAVE_FUSE_LOWLEVEL_NOTIFY_EXPIRE_ENTRY',
-  cc.has_function('fuse_lowlevel_notify_expire_entry', dependencies: fuse3_dep),
+  cc.links('''
+    #define FUSE_USE_VERSION 35
+    #include <fuse_lowlevel.h>
+    int main(void) {
+      fuse_lowlevel_notify_expire_entry(NULL, 0, NULL, 0);
+      return 0;
+    }
+  ''', dependencies: fuse3_dep, name: 'fuse_lowlevel_notify_expire_entry with 4 arguments'),
 )
 
 add_project_arguments(['-DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_72'], language: 'c')
