@@ -76,6 +76,10 @@
           target as the initial mode in its screenshot UI. The user may
           choose a different mode.
 
+          The specific user interface used to select a target is
+          implementation-defined. Applications should not assume a
+          particular selection mechanism.
+
           This option was added in version 3 of this interface.
 
         The following results get returned via the :ref:`Request::Response <org.freedesktop.portal.Request::Response>`
