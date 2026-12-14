@@ -234,6 +234,146 @@ test_take_memfd (void)
   g_assert_null (sealed_fd);
 }
 
+static gboolean
+validate_at_most_ten (const char  *key,
+                      GVariant    *value,
+                      GVariant    *options,
+                      gpointer     user_data,
+                      GError     **error)
+{
+  if (g_variant_get_uint32 (value) > 10)
+    {
+      g_set_error (error, XDG_DESKTOP_PORTAL_ERROR,
+                   XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT,
+                   "Value too large");
+      return FALSE;
+    }
+
+  return TRUE;
+}
+
+static void
+test_filter_options (void)
+{
+  static XdpOptionKey option_keys[] = {
+    { "strict", G_VARIANT_TYPE_UINT32, validate_at_most_ten },
+    { "lenient", G_VARIANT_TYPE_UINT32, validate_at_most_ten,
+      XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
+  };
+  g_autoptr(GError) error = NULL;
+  gboolean ret;
+  uint32_t value = 0;
+
+  /* Valid options are passed through, unknown ones are not */
+  {
+    g_auto(GVariantBuilder) options_builder =
+      G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+    g_auto(GVariantBuilder) builder =
+      G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+    g_autoptr(GVariant) options = NULL;
+    g_autoptr(GVariant) filtered = NULL;
+
+    g_variant_builder_add (&options_builder, "{sv}", "strict", g_variant_new_uint32 (5));
+    g_variant_builder_add (&options_builder, "{sv}", "lenient", g_variant_new_uint32 (5));
+    g_variant_builder_add (&options_builder, "{sv}", "unknown", g_variant_new_uint32 (5));
+    options = g_variant_builder_end (&options_builder);
+
+    ret = xdp_filter_options (options, &builder, option_keys,
+                              G_N_ELEMENTS (option_keys), NULL, &error);
+    g_assert_true (ret);
+    g_assert_no_error (error);
+    filtered = g_variant_builder_end (&builder);
+    g_assert_cmpuint (g_variant_n_children (filtered), ==, 2);
+    g_assert_true (g_variant_lookup (filtered, "strict", "u", &value));
+    g_assert_cmpuint (value, ==, 5);
+    g_assert_true (g_variant_lookup (filtered, "lenient", "u", &value));
+    g_assert_cmpuint (value, ==, 5);
+  }
+
+  /* Invalid strict options are fatal */
+  {
+    g_auto(GVariantBuilder) options_builder =
+      G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+    g_auto(GVariantBuilder) builder =
+      G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+    g_autoptr(GVariant) options = NULL;
+
+    g_variant_builder_add (&options_builder, "{sv}", "strict", g_variant_new_uint32 (11));
+    options = g_variant_builder_end (&options_builder);
+
+    ret = xdp_filter_options (options, &builder, option_keys,
+                              G_N_ELEMENTS (option_keys), NULL, &error);
+    g_assert_false (ret);
+    g_assert_error (error, XDG_DESKTOP_PORTAL_ERROR,
+                    XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT);
+    g_clear_error (&error);
+  }
+
+  /* Wrongly typed strict options are fatal, even without an error
+   * destination to silence them. g_variant_lookup_value() returns NULL
+   * for wrongly typed values in a{sv} options without an error. */
+  {
+    g_auto(GVariantBuilder) options_builder =
+      G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+    g_auto(GVariantBuilder) builder =
+      G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+    g_autoptr(GVariant) options = NULL;
+
+    g_variant_builder_add (&options_builder, "{sv}", "strict", g_variant_new_string ("not a uint32"));
+    options = g_variant_builder_end (&options_builder);
+
+    ret = xdp_filter_options (options, &builder, option_keys,
+                              G_N_ELEMENTS (option_keys), NULL, NULL);
+    g_assert_false (ret);
+  }
+
+  /* Invalid lenient options are dropped and not fatal */
+  {
+    g_auto(GVariantBuilder) options_builder =
+      G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+    g_auto(GVariantBuilder) builder =
+      G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+    g_autoptr(GVariant) options = NULL;
+    g_autoptr(GVariant) filtered = NULL;
+
+    g_variant_builder_add (&options_builder, "{sv}", "strict", g_variant_new_uint32 (5));
+    g_variant_builder_add (&options_builder, "{sv}", "lenient", g_variant_new_uint32 (11));
+    options = g_variant_builder_end (&options_builder);
+
+    ret = xdp_filter_options (options, &builder, option_keys,
+                              G_N_ELEMENTS (option_keys), NULL, &error);
+    g_assert_true (ret);
+    g_assert_no_error (error);
+    filtered = g_variant_builder_end (&builder);
+    g_assert_cmpuint (g_variant_n_children (filtered), ==, 1);
+    g_assert_true (g_variant_lookup (filtered, "strict", "u", &value));
+    g_assert_cmpuint (value, ==, 5);
+  }
+
+  /* Wrongly typed lenient options are dropped and not fatal */
+  {
+    g_auto(GVariantBuilder) options_builder =
+      G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+    g_auto(GVariantBuilder) builder =
+      G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+    g_autoptr(GVariant) options = NULL;
+    g_autoptr(GVariant) filtered = NULL;
+
+    g_variant_builder_add (&options_builder, "{sv}", "strict", g_variant_new_uint32 (5));
+    g_variant_builder_add (&options_builder, "{sv}", "lenient", g_variant_new_string ("not a uint32"));
+    options = g_variant_builder_end (&options_builder);
+
+    ret = xdp_filter_options (options, &builder, option_keys,
+                              G_N_ELEMENTS (option_keys), NULL, &error);
+    g_assert_true (ret);
+    g_assert_no_error (error);
+    filtered = g_variant_builder_end (&builder);
+    g_assert_cmpuint (g_variant_n_children (filtered), ==, 1);
+    g_assert_true (g_variant_lookup (filtered, "strict", "u", &value));
+    g_assert_cmpuint (value, ==, 5);
+  }
+}
+
 int main (int argc, char **argv)
 {
   g_test_init (&argc, &argv, NULL);
@@ -243,6 +383,7 @@ int main (int argc, char **argv)
   g_test_add_func ("/parse-cgroup/not-snap", test_parse_cgroup_not_snap);
   g_test_add_func ("/alternate-doc-path", test_alternate_doc_path);
   g_test_add_func ("/sealed-fd/take-memfd", test_take_memfd);
+  g_test_add_func ("/filter-options", test_filter_options);
 #if HAVE_LIBSYSTEMD
   g_test_add_func ("/app-id-via-systemd-unit", test_app_id_via_systemd_unit);
 #endif
