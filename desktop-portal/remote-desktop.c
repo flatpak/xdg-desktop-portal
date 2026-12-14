@@ -372,6 +372,7 @@ handle_create_session (XdpDbusRemoteDesktop *object,
   session = XDP_SESSION (remote_desktop_session_new (remote_desktop, arg_options, request, &error));
   if (!session)
     {
+      xdp_request_unexport (request);
       g_dbus_method_invocation_return_gerror (invocation, error);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
