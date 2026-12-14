@@ -1,8 +1,58 @@
 Changes in 1.22.2
 =================
-Released: Not yet
+Released: 2026-12-16
 
-...
+Bug Fixes:
+
+- Fix PID namespace detection always failing for Flatpak applications
+  (#2176)
+- Harden the handling of untrusted file descriptor indices and PID
+  lookups by validating file descriptor handle indices in the Document
+  Portal and File Transfer portals and verifying Flatpak callers are
+  still alive when opening their sandbox pidfd (#2156, #2176)
+- Fix the whole portal aborting when a session is created without a handle
+  token (#2038)
+- Fix the whole portal crashing with a use-after-free when a caller
+  disconnects during a method call (#2074)
+- Fix long freezes when a D-Bus peer disconnects while a portal handler is
+  running, e.g. when opening a directory D-Bus activates a file manager
+  (#2108)
+- Fix a deadlock in the Document Portal when a sandboxed application
+  selects many files at once (#2134)
+- Fix a race in the Inhibit portal where closing a request early could
+  keep the inhibition active until the caller disconnects (#2199)
+- Fix Dynamic Launcher tokens not being redeemable by a different process
+  than the requesting one, e.g. when GNOME Software passes a token to
+  Epiphany (#2216)
+- Fix the File Chooser not opening in the requested current folder for
+  sandboxed applications (#2226)
+- Fix opening files via the Document Portal on systems with a
+  non-standard XDG_RUNTIME_DIR (#2021)
+- Fix registering file:// URIs for the right application in the OpenURI
+  Portal (#2046)
+- Fix trashing files when the trash directory has unexpected permissions
+  (#2088)
+- Fix file transfers of files on filesystems using large inode numbers
+  (#2106)
+- Fix crashes and leaks when handling session restore tokens (#2114)
+- Fix PID mapping failing when duplicate PIDs are passed (#2135)
+- Fix a use-after-free in the File Transfer portal (#2155)
+- Fix spurious duplicate instances of Flatpak applications being launched
+  (#2166)
+- Fix launched applications inheriting the portal's environment overrides,
+  e.g. GIO_USE_VFS, which broke GVfs usage in launched applications
+  (#2186)
+- Fix stale directory entries in the Document Portal FUSE filesystem
+  (#2202)
+- Fix the Document Portal taking over a FUSE mount that is still in use
+  by another instance (#2223)
+- Fix the Location portal failing against some geoclue servers (#2225)
+- Fix reference leaks when closing sessions and fix the Location portal
+  handling location updates for closed sessions (#2236)
+- Fix sharing memfds that already have the required seals (#2240)
+- Fix build failures with newer GLib versions (#2051)
+- Fix build failures against libfuse 3.15 (#2256)
+- Fix several memory leaks (#2149, #2221)
 
 Changes in 1.22.1
 =================
