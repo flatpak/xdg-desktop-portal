@@ -255,6 +255,16 @@ handle_create_session (XdpDbusInputCapture   *object,
 
   REQUEST_AUTOLOCK (request);
 
+  if (!xdp_filter_options (arg_options, &options_builder,
+                           input_capture_create_session_options,
+                           G_N_ELEMENTS (input_capture_create_session_options),
+                           NULL, &error))
+    {
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
+  options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
+
   impl_request = xdp_dbus_impl_request_proxy_new_sync (
     g_dbus_proxy_get_connection (G_DBUS_PROXY (input_capture->impl)),
     G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
@@ -268,19 +278,6 @@ handle_create_session (XdpDbusInputCapture   *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  xdp_request_set_impl_request (request, impl_request);
-  xdp_request_export (request, connection);
-
-  if (!xdp_filter_options (arg_options, &options_builder,
-                           input_capture_create_session_options,
-                           G_N_ELEMENTS (input_capture_create_session_options),
-                           NULL, &error))
-    {
-      g_dbus_method_invocation_return_gerror (invocation, error);
-      return G_DBUS_METHOD_INVOCATION_HANDLED;
-    }
-  options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
-
   session = XDP_SESSION (input_capture_session_new (input_capture,
                                                     arg_options,
                                                     connection,
@@ -291,6 +288,9 @@ handle_create_session (XdpDbusInputCapture   *object,
       g_dbus_method_invocation_return_gerror (invocation, error);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
+
+  xdp_request_set_impl_request (request, impl_request);
+  xdp_request_export (request, connection);
 
   g_object_set_qdata_full (G_OBJECT (request),
                            quark_request_session,
@@ -326,6 +326,7 @@ handle_create_session (XdpDbusInputCapture   *object,
                                                                   &error))
         {
           xdp_session_close (session, FALSE);
+          xdp_request_unexport (request);
           g_dbus_method_invocation_return_gerror (invocation, error);
           return G_DBUS_METHOD_INVOCATION_HANDLED;
         }
@@ -658,6 +659,17 @@ handle_start (XdpDbusInputCapture   *object,
         break;
     }
 
+  if (!xdp_filter_options (arg_options, &options_builder,
+                           input_capture_start_options,
+                           G_N_ELEMENTS (input_capture_start_options),
+                           NULL, &error))
+    {
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
+
+  options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
+
   impl_request = xdp_dbus_impl_request_proxy_new_sync (
     g_dbus_proxy_get_connection (G_DBUS_PROXY (input_capture->impl)),
     G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
@@ -670,20 +682,6 @@ handle_start (XdpDbusInputCapture   *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  xdp_request_set_impl_request (request, impl_request);
-  xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
-
-  if (!xdp_filter_options (arg_options, &options_builder,
-                           input_capture_start_options,
-                           G_N_ELEMENTS (input_capture_start_options),
-                           NULL, &error))
-    {
-      g_dbus_method_invocation_return_gerror (invocation, error);
-      return G_DBUS_METHOD_INVOCATION_HANDLED;
-    }
-
-  options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
-
   /* If 'restore_token' is passed, lookup the corresponding data in the
    * permission store and / or the GHashTable with transient permissions.
    * Portal implementations do not have access to the restore token.
@@ -693,6 +691,9 @@ handle_start (XdpDbusInputCapture   *object,
       g_dbus_method_invocation_return_gerror (invocation, error);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
+
+  xdp_request_set_impl_request (request, impl_request);
+  xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
 
   g_object_set_qdata_full (G_OBJECT (request),
                            quark_request_session,
@@ -830,6 +831,17 @@ handle_get_zones (XdpDbusInputCapture   *object,
         return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
+  if (!xdp_filter_options (arg_options, &options_builder,
+                           input_capture_get_zones_options,
+                           G_N_ELEMENTS (input_capture_get_zones_options),
+                           NULL, &error))
+    {
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
+
+  options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
+
   impl_request = xdp_dbus_impl_request_proxy_new_sync (
     g_dbus_proxy_get_connection (G_DBUS_PROXY (input_capture->impl)),
     G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
@@ -845,17 +857,6 @@ handle_get_zones (XdpDbusInputCapture   *object,
 
   xdp_request_set_impl_request (request, impl_request);
   xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
-
-  if (!xdp_filter_options (arg_options, &options_builder,
-                           input_capture_get_zones_options,
-                           G_N_ELEMENTS (input_capture_get_zones_options),
-                           NULL, &error))
-    {
-      g_dbus_method_invocation_return_gerror (invocation, error);
-      return G_DBUS_METHOD_INVOCATION_HANDLED;
-    }
-
-  options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
 
   g_object_set_qdata_full (G_OBJECT (request),
                            quark_request_session,
@@ -991,6 +992,17 @@ handle_set_pointer_barriers (XdpDbusInputCapture   *object,
         return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
+  if (!xdp_filter_options (arg_options, &options_builder,
+                           input_capture_set_pointer_barriers_options,
+                           G_N_ELEMENTS (input_capture_set_pointer_barriers_options),
+                           NULL, &error))
+    {
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
+
+  options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
+
   impl_request = xdp_dbus_impl_request_proxy_new_sync (
     g_dbus_proxy_get_connection (G_DBUS_PROXY (input_capture->impl)),
     G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
@@ -1006,17 +1018,6 @@ handle_set_pointer_barriers (XdpDbusInputCapture   *object,
 
   xdp_request_set_impl_request (request, impl_request);
   xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
-
-  if (!xdp_filter_options (arg_options, &options_builder,
-                           input_capture_set_pointer_barriers_options,
-                           G_N_ELEMENTS (input_capture_set_pointer_barriers_options),
-                           NULL, &error))
-    {
-      g_dbus_method_invocation_return_gerror (invocation, error);
-      return G_DBUS_METHOD_INVOCATION_HANDLED;
-    }
-
-  options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
 
   g_object_set_qdata_full (G_OBJECT (request),
                            quark_request_session,
