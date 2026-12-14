@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: xdg-desktop-portal master\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-06-17 18:19+0200\n"
+"POT-Creation-Date: 2026-12-15 01:55+0100\n"
 "PO-Revision-Date: 2025-08-29 14:11+0100\n"
 "Last-Translator: Hugo Carvalho <hugokarvalho@hotmail.com>\n"
 "Language-Team: Portuguese < https://l10n.gnome.org/teams/pt/>\n"
@@ -47,7 +47,7 @@ msgstr ""
 msgid "Don't allow"
 msgstr "Não permitir"
 
-#: src/background.c:953 src/screenshot.c:275 src/wallpaper.c:192
+#: src/background.c:953 src/screenshot.c:279 src/wallpaper.c:192
 msgid "Allow"
 msgstr "Permitir"
 
@@ -71,150 +71,150 @@ msgstr "Permitir que a aplicação utilize a câmara?"
 msgid "An app wants to access the camera"
 msgstr "Uma aplicação pretende aceder a dispositivos de câmara."
 
-#: src/camera.c:114 src/screenshot.c:327 src/wallpaper.c:208
+#: src/camera.c:114 src/screenshot.c:331 src/wallpaper.c:208
 #, fuzzy
 msgid "This permission can be changed at any time from the privacy settings"
 msgstr ""
 "Esta permissão pode ser alterada a qualquer altura a partir das definições "
 "de privacidade."
 
-#: src/dynamic-launcher.c:127
+#: src/dynamic-launcher.c:125
 #, c-format
 msgid "Desktop file id missing .desktop suffix: %s"
 msgstr "Sufixo .desktop em falta no id do ficheiro desktop: %s"
 
-#: src/dynamic-launcher.c:138
+#: src/dynamic-launcher.c:136
 #, c-format
 msgid "Desktop file id is not valid"
 msgstr "A ID do ficheiro desktop não é válida"
 
-#: src/dynamic-launcher.c:316
+#: src/dynamic-launcher.c:314
 #, c-format
 msgid "Desktop entry given to Install() not a valid key file"
 msgstr ""
 "A entrada desktop fornecida para Install() não é um ficheiro de chave válido"
 
-#: src/dynamic-launcher.c:329
+#: src/dynamic-launcher.c:327
 #, c-format
 msgid "Desktop entry given to Install() must have exactly one group"
 msgstr ""
 "A entrada desktop fornecida para Instalar() deve ter exatamente um grupo"
 
-#: src/dynamic-launcher.c:368
+#: src/dynamic-launcher.c:365
 #, c-format
 msgid "Token given is invalid: %s"
 msgstr "O token fornecido é inválido: %s"
 
-#: src/dynamic-launcher.c:411
+#: src/dynamic-launcher.c:408
 #, c-format
 msgid "Desktop entry given to Install() not valid"
 msgstr "A entrada desktop fornecida para Install() não é válida"
 
-#: src/dynamic-launcher.c:420 src/dynamic-launcher.c:896
-#: src/dynamic-launcher.c:945
+#: src/dynamic-launcher.c:417 src/dynamic-launcher.c:883
+#: src/dynamic-launcher.c:932
 #, c-format
 msgid "Desktop file exceeds max size (%d): %s"
 msgstr "O ficheiro desktop excede o tamanho máximo (%d): %s"
 
-#: src/dynamic-launcher.c:618
+#: src/dynamic-launcher.c:607
 #, fuzzy, c-format
 msgid "Given URI is invalid: %s"
 msgstr "O URL fornecido é inválido: %s"
 
-#: src/dynamic-launcher.c:640
+#: src/dynamic-launcher.c:629
 #, c-format
 msgid "Invalid launcher type: %x"
 msgstr "Tipo de lançador inválido: %x"
 
-#: src/dynamic-launcher.c:647
+#: src/dynamic-launcher.c:636
 #, c-format
 msgid "Unsupported launcher type: %x"
 msgstr "Tipo de lançador não suportado: %x"
 
-#: src/dynamic-launcher.c:713 src/dynamic-launcher.c:788
+#: src/dynamic-launcher.c:702 src/dynamic-launcher.c:777
 msgid "Dynamic launcher icon failed validation"
 msgstr "Falha na validação do ícone do lançador dinâmico"
 
-#: src/dynamic-launcher.c:806
+#: src/dynamic-launcher.c:793
 #, c-format
 msgid "RequestInstallToken() not allowed for app id %s"
 msgstr "RequestInstallToken() não permitido para o id da aplicação %s"
 
-#: src/dynamic-launcher.c:985
+#: src/dynamic-launcher.c:972
 #, c-format
 msgid "Desktop file '%s' icon at unrecognized path"
 msgstr "O ícone do ficheiro desktop '%s' está num caminho irreconhecível"
 
-#: src/dynamic-launcher.c:1008
+#: src/dynamic-launcher.c:995
 #, c-format
 msgid "Desktop file '%s' icon failed to serialize"
 msgstr "Falha na serialização do ícone do ficheiro desktop '%s'"
 
-#: src/dynamic-launcher.c:1047
+#: src/dynamic-launcher.c:1035
 #, c-format
 msgid "No dynamic launcher exists with id '%s'"
 msgstr "Não existe nenhum lançador dinâmico com o id '%s'"
 
-#: src/dynamic-launcher.c:1066
+#: src/dynamic-launcher.c:1052
 #, c-format
 msgid "Failed to create GDesktopAppInfo for launcher with id '%s'"
 msgstr "Falha ao criar GDesktopAppInfo para lançador com id '%s'"
 
-#: src/location.c:555
+#: src/location.c:591
 msgid "Deny Access"
 msgstr "Negar acesso"
 
-#: src/location.c:557
+#: src/location.c:593
 msgid "Grant Access"
 msgstr "Conceder acesso"
 
-#: src/location.c:563
+#: src/location.c:599
 #, fuzzy, c-format
 msgid "Allow %s to Access Your Location?"
 msgstr "Permitir que %s aceda à sua localização?"
 
-#: src/location.c:573
+#: src/location.c:609
 #, fuzzy, c-format
 msgid "%s wants to use your location"
 msgstr "%s quer ter acesso à sua localização."
 
-#: src/location.c:579
+#: src/location.c:615
 #, fuzzy
 msgid "Allow Apps to Access Your Location?"
 msgstr "Permitir que %s aceda à sua localização?"
 
-#: src/location.c:580
+#: src/location.c:616
 #, fuzzy
 msgid "An app wants to use your location"
 msgstr "Uma aplicação quer ter acesso à sua localização."
 
-#: src/location.c:583
+#: src/location.c:619
 #, fuzzy
 msgid "Location access can be changed at any time from the privacy settings"
 msgstr ""
 "O acesso à localização pode ser alterado a qualquer altura a partir das "
 "definições de privacidade."
 
-#: src/screenshot.c:273 src/wallpaper.c:190
+#: src/screenshot.c:277 src/wallpaper.c:190
 msgid "Deny"
 msgstr "Negar"
 
-#: src/screenshot.c:299
+#: src/screenshot.c:303
 #, c-format
 msgid "Allow %s to Take Screenshots?"
 msgstr "Permitir que %s tire capturas de ecrã?"
 
-#: src/screenshot.c:300
+#: src/screenshot.c:304
 #, fuzzy, c-format
 msgid "%s wants to take screenshots at any time"
 msgstr "%s quer ser capaz de capturar o ecrã a qualquer altura."
 
-#: src/screenshot.c:304
+#: src/screenshot.c:308
 #, c-format
 msgid "Allow %s to Take a Screenshot?"
 msgstr "Permitir que %s tire uma captura de ecrã?"
 
-#: src/screenshot.c:305
+#: src/screenshot.c:309
 #, fuzzy, c-format
 msgid "%s wants to take a screenshot"
 msgstr "%s quer tirar uma captura de ecrã."
@@ -222,22 +222,22 @@ msgstr "%s quer tirar uma captura de ecrã."
 #. Note: this will set the screenshot permission for all unsandboxed
 #. * apps for which an app ID can't be determined.
 #.
-#: src/screenshot.c:316
+#: src/screenshot.c:320
 #, fuzzy
 msgid "Allow Apps to Take Screenshots?"
 msgstr "Permitir que %s tire capturas de ecrã?"
 
-#: src/screenshot.c:317
+#: src/screenshot.c:321
 #, fuzzy
 msgid "An app wants to take screenshots at any time"
 msgstr ""
 "Uma aplicação quer ser capaz de tirar capturas de ecrã a qualquer altura."
 
-#: src/screenshot.c:321
+#: src/screenshot.c:325
 msgid "Allow to Take a Screenshot?"
 msgstr "Permitir tirar uma captura de ecrã?"
 
-#: src/screenshot.c:322
+#: src/screenshot.c:326
 #, fuzzy
 msgid "An app wants to take a screenshot"
 msgstr "Uma aplicação pretende tirar uma captura de ecrã."

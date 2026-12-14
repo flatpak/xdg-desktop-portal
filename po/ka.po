@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: xdg-desktop-portal\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-06-17 18:19+0200\n"
+"POT-Creation-Date: 2026-12-15 01:55+0100\n"
 "PO-Revision-Date: 2026-02-20 06:01+0100\n"
 "Last-Translator: Ekaterine Papava <papava.e@gtu.ge>\n"
 "Language-Team: Georgian <(nothing)>\n"
@@ -45,7 +45,7 @@ msgstr ""
 msgid "Don't allow"
 msgstr "არ დაშვება"
 
-#: src/background.c:953 src/screenshot.c:275 src/wallpaper.c:192
+#: src/background.c:953 src/screenshot.c:279 src/wallpaper.c:192
 msgid "Allow"
 msgstr "დაშვება"
 
@@ -67,147 +67,147 @@ msgstr "მივცე აპებს კამერის გამოყე
 msgid "An app wants to access the camera"
 msgstr "აპლიკაციას სურს წვდომა კამერასთან"
 
-#: src/camera.c:114 src/screenshot.c:327 src/wallpaper.c:208
+#: src/camera.c:114 src/screenshot.c:331 src/wallpaper.c:208
 msgid "This permission can be changed at any time from the privacy settings"
 msgstr ""
 "წვდომის შეცვლა ნებისმიერ დროსაა შესაძლებელი კონფიდენციალობის პარამეტრებიდან"
 
-#: src/dynamic-launcher.c:127
+#: src/dynamic-launcher.c:125
 #, c-format
 msgid "Desktop file id missing .desktop suffix: %s"
 msgstr "სამუშაო მაგიდის ფაილის id-ის .desktop სუფიქსი აკლია: %s"
 
-#: src/dynamic-launcher.c:138
+#: src/dynamic-launcher.c:136
 #, c-format
 msgid "Desktop file id is not valid"
 msgstr "სამუშაო მაგიდის ფაილის id არასწორია"
 
-#: src/dynamic-launcher.c:316
+#: src/dynamic-launcher.c:314
 #, c-format
 msgid "Desktop entry given to Install() not a valid key file"
 msgstr ""
 "სამუშაო მაგიდის ფაილის ჩანაწერმა ფუნქციას install() არასწორი გასაღების ფაილი "
 "გადასცა"
 
-#: src/dynamic-launcher.c:329
+#: src/dynamic-launcher.c:327
 #, c-format
 msgid "Desktop entry given to Install() must have exactly one group"
 msgstr ""
 "სამუშაო მაგიდის ფაილის ჩანაწერმა ფუნქციას install() ზუსტად ერთი ჯგუფი უნდა "
 "გადასცეს"
 
-#: src/dynamic-launcher.c:368
+#: src/dynamic-launcher.c:365
 #, c-format
 msgid "Token given is invalid: %s"
 msgstr "გადმოცემული ტოკენი არასწორია: %s"
 
-#: src/dynamic-launcher.c:411
+#: src/dynamic-launcher.c:408
 #, c-format
 msgid "Desktop entry given to Install() not valid"
 msgstr "ფუნქციისთვის install() გადაცემული სამუშაო მაგიდის ჩანაწერი არასწორია"
 
-#: src/dynamic-launcher.c:420 src/dynamic-launcher.c:896
-#: src/dynamic-launcher.c:945
+#: src/dynamic-launcher.c:417 src/dynamic-launcher.c:883
+#: src/dynamic-launcher.c:932
 #, c-format
 msgid "Desktop file exceeds max size (%d): %s"
 msgstr "სამუშაო მაგიდის ფაილის ზომა მაქსიმალურზე (%d) მეტია: %s"
 
-#: src/dynamic-launcher.c:618
+#: src/dynamic-launcher.c:607
 #, fuzzy, c-format
 msgid "Given URI is invalid: %s"
 msgstr "გადაცემული URL არასწორია: %s"
 
-#: src/dynamic-launcher.c:640
+#: src/dynamic-launcher.c:629
 #, c-format
 msgid "Invalid launcher type: %x"
 msgstr "არასწორი გამშვების ტიპი: %x"
 
-#: src/dynamic-launcher.c:647
+#: src/dynamic-launcher.c:636
 #, c-format
 msgid "Unsupported launcher type: %x"
 msgstr "მხარდაუჭერელი გამშვების ტიპი: %x"
 
-#: src/dynamic-launcher.c:713 src/dynamic-launcher.c:788
+#: src/dynamic-launcher.c:702 src/dynamic-launcher.c:777
 msgid "Dynamic launcher icon failed validation"
 msgstr "დინამიკური გამშვების ხატულის გადამოწმება ჩავარდა"
 
-#: src/dynamic-launcher.c:806
+#: src/dynamic-launcher.c:793
 #, c-format
 msgid "RequestInstallToken() not allowed for app id %s"
 msgstr "RequestInstallToken() დაუშვებელია აპისთვის id-ით %s"
 
-#: src/dynamic-launcher.c:985
+#: src/dynamic-launcher.c:972
 #, c-format
 msgid "Desktop file '%s' icon at unrecognized path"
 msgstr "სამუშაო მაგიდის ფაილის '%s' ხატულა უცნობ ბილიკზეა"
 
-#: src/dynamic-launcher.c:1008
+#: src/dynamic-launcher.c:995
 #, c-format
 msgid "Desktop file '%s' icon failed to serialize"
 msgstr "სამუშაო ფაილის '%s' სერიალიზაციის შეცდომა"
 
-#: src/dynamic-launcher.c:1047
+#: src/dynamic-launcher.c:1035
 #, c-format
 msgid "No dynamic launcher exists with id '%s'"
 msgstr "id-ით '%s' დინამიკური გამშვები არ არსებობს"
 
-#: src/dynamic-launcher.c:1066
+#: src/dynamic-launcher.c:1052
 #, c-format
 msgid "Failed to create GDesktopAppInfo for launcher with id '%s'"
 msgstr "გამშვებისთვის id-ით '%s' GDesktopAppInfo-ის შექმნა ჩავარდა"
 
-#: src/location.c:555
+#: src/location.c:591
 msgid "Deny Access"
 msgstr "წვდომის უარყოფა"
 
-#: src/location.c:557
+#: src/location.c:593
 msgid "Grant Access"
 msgstr "წვდომის მინიჭება"
 
-#: src/location.c:563
+#: src/location.c:599
 #, c-format
 msgid "Allow %s to Access Your Location?"
 msgstr "მივცეთ უფლება %s-ს, მიიღოს ინფორმაცია თქვენი მდებარეობის შესახებ?"
 
-#: src/location.c:573
+#: src/location.c:609
 #, c-format
 msgid "%s wants to use your location"
 msgstr "%s სურს, გამოიყენოს თქვენი მდებარეობა"
 
-#: src/location.c:579
+#: src/location.c:615
 msgid "Allow Apps to Access Your Location?"
 msgstr "მიეცეთ აპებს წვდომა თქვენს მდებარეობასთან?"
 
-#: src/location.c:580
+#: src/location.c:616
 msgid "An app wants to use your location"
 msgstr "აპს სურს, თქვენი მდებარეობა გამოიყენოს"
 
-#: src/location.c:583
+#: src/location.c:619
 msgid "Location access can be changed at any time from the privacy settings"
 msgstr ""
 "მდებარეობაზე წვდომა შეიძლება შეიცვალოს ნებისმიერ დროს კონფიდენციალობის "
 "პარამეტრებიდან"
 
-#: src/screenshot.c:273 src/wallpaper.c:190
+#: src/screenshot.c:277 src/wallpaper.c:190
 msgid "Deny"
 msgstr "უარყოფა"
 
-#: src/screenshot.c:299
+#: src/screenshot.c:303
 #, c-format
 msgid "Allow %s to Take Screenshots?"
 msgstr "მიეცეს %s-ს ეკრანის ანაბეჭდების გადაღების უფლება?"
 
-#: src/screenshot.c:300
+#: src/screenshot.c:304
 #, c-format
 msgid "%s wants to take screenshots at any time"
 msgstr "%s სურს, ეკრანის ანაბეჭდი ნებისმიერ დროს გადაიღოს"
 
-#: src/screenshot.c:304
+#: src/screenshot.c:308
 #, c-format
 msgid "Allow %s to Take a Screenshot?"
 msgstr "მიეცეს %s-ს ეკრანის ანაბეჭდის გადაღების უფლება?"
 
-#: src/screenshot.c:305
+#: src/screenshot.c:309
 #, c-format
 msgid "%s wants to take a screenshot"
 msgstr "%s სურს, ეკრანის ანაბეჭდი გადაიღოს"
@@ -215,19 +215,19 @@ msgstr "%s სურს, ეკრანის ანაბეჭდი გა�
 #. Note: this will set the screenshot permission for all unsandboxed
 #. * apps for which an app ID can't be determined.
 #.
-#: src/screenshot.c:316
+#: src/screenshot.c:320
 msgid "Allow Apps to Take Screenshots?"
 msgstr "მიეცეს აპლიკაციებს ეკრანის ანაბეჭდის გადაღების უფლება?"
 
-#: src/screenshot.c:317
+#: src/screenshot.c:321
 msgid "An app wants to take screenshots at any time"
 msgstr "აპს სურს, ეკრანის ანაბეჭდი ნებისმიერ დროს გადაიღოს"
 
-#: src/screenshot.c:321
+#: src/screenshot.c:325
 msgid "Allow to Take a Screenshot?"
 msgstr "მიეცეს ეკრანის ანაბეჭდის გადაღების უფლება?"
 
-#: src/screenshot.c:322
+#: src/screenshot.c:326
 msgid "An app wants to take a screenshot"
 msgstr "აპს სურს, ეკრანის ანაბეჭდი გადაიღოს"
 
