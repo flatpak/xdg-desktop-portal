@@ -370,6 +370,8 @@ out:
                                       g_variant_builder_end (&opt_builder));
       xdp_request_unexport (request);
     }
+
+  g_task_return_boolean (task, TRUE);
 }
 
 static void
@@ -623,6 +625,7 @@ handle_open_in_thread_func (GTask *task,
                                           g_variant_builder_end (&opts_builder));
           xdp_request_unexport (request);
         }
+      g_task_return_boolean (task, TRUE);
       return;
     }
 
@@ -642,6 +645,7 @@ handle_open_in_thread_func (GTask *task,
                                               g_variant_builder_end (&opts_builder));
               xdp_request_unexport (request);
             }
+          g_task_return_boolean (task, TRUE);
           return;
         }
 
@@ -657,6 +661,7 @@ handle_open_in_thread_func (GTask *task,
                                               g_variant_builder_end (&opts_builder));
               xdp_request_unexport (request);
             }
+          g_task_return_boolean (task, TRUE);
           return;
         }
     }
@@ -697,6 +702,7 @@ handle_open_in_thread_func (GTask *task,
                                               g_variant_builder_end (&opts_builder));
               xdp_request_unexport (request);
             }
+          g_task_return_boolean (task, TRUE);
           return;
         }
 
@@ -749,6 +755,7 @@ handle_open_in_thread_func (GTask *task,
                                               XDG_DESKTOP_PORTAL_RESPONSE_SUCCESS,
                                               g_variant_builder_end (&opts_builder));
               xdp_request_unexport (request);
+              g_task_return_boolean (task, TRUE);
               return;
             }
 
@@ -854,6 +861,7 @@ handle_open_in_thread_func (GTask *task,
               xdp_request_unexport (request);
             }
 
+          g_task_return_boolean (task, TRUE);
           return;
         }
     }
@@ -897,6 +905,8 @@ handle_open_in_thread_func (GTask *task,
                                                      NULL,
                                                      app_chooser_done,
                                                      g_object_ref (request));
+
+  g_task_return_boolean (task, TRUE);
 }
 
 static gboolean

@@ -662,6 +662,8 @@ out:
        g_debug ("closing session");
        xdp_session_close (session, FALSE);
     }
+
+  g_task_return_boolean (task, TRUE);
 }
 
 static gboolean

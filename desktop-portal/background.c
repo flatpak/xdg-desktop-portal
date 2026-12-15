@@ -1009,6 +1009,8 @@ handle_request_background_in_thread_func (GTask *task,
                                       g_variant_builder_end (&results));
       xdp_request_unexport (request);
     }
+
+  g_task_return_boolean (task, TRUE);
 }
 
 static gboolean

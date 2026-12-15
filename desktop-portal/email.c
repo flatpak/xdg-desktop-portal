@@ -72,6 +72,8 @@ send_response_in_thread_func (GTask        *task,
                                       g_variant_builder_end (&new_results));
       xdp_request_unexport (request);
     }
+
+  g_task_return_boolean (task, TRUE);
 }
 
 static void
