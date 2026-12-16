@@ -1,3 +1,9 @@
+Changes in 1.22.3
+=================
+Released: Not yet
+
+...
+
 Changes in 1.22.2
 =================
 Released: 2026-12-16
