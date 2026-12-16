@@ -22,6 +22,7 @@
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <glib/gprintf.h>
+#include <glnx-macros.h>
 #include <sys/file.h>
 
 #include "document-store.h"
