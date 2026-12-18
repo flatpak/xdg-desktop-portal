@@ -21,6 +21,9 @@ DexFuture * xdp_session_dex_new (XdpContext             *context,
 
 gboolean xdp_session_dex_is_closed (XdpSessionDex *session);
 
+typedef DexFuture *(*XdpSessionCloseFunc) (gpointer data);
+void xdp_session_dex_set_close_func (XdpSessionDex *session, XdpSessionCloseFunc func, gpointer data);
+
 void xdp_session_dex_close (XdpSessionDex *session);
 
 XdpAppInfo * xdp_session_dex_get_app_info (XdpSessionDex *session);

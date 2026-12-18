@@ -346,7 +346,10 @@ static const GDBusErrorEntry xdg_desktop_portal_error_entries[] = {
   { XDG_DESKTOP_PORTAL_ERROR_EXISTS,           "org.freedesktop.portal.Error.Exists" },
   { XDG_DESKTOP_PORTAL_ERROR_NOT_ALLOWED,      "org.freedesktop.portal.Error.NotAllowed" },
   { XDG_DESKTOP_PORTAL_ERROR_CANCELLED,        "org.freedesktop.portal.Error.Cancelled" },
-  { XDG_DESKTOP_PORTAL_ERROR_WINDOW_DESTROYED, "org.freedesktop.portal.Error.WindowDestroyed" }
+  { XDG_DESKTOP_PORTAL_ERROR_WINDOW_DESTROYED, "org.freedesktop.portal.Error.WindowDestroyed" },
+  { XDG_DESKTOP_PORTAL_ERROR_UNSUPPORTED_LANGUAGE, "org.freedesktop.portal.Error.UnsupportedLanguage" },
+  { XDG_DESKTOP_PORTAL_ERROR_SAFETY_REFUSAL, "org.freedesktop.portal.Error.SafetyRefusal" },
+  { XDG_DESKTOP_PORTAL_ERROR_CONTEXT_WINDOW_EXCEEDED, "org.freedesktop.portal.Error.ContextWindowExceeded" }
 };
 
 GQuark

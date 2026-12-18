@@ -6,6 +6,7 @@ desktop-portal/background.c
 desktop-portal/camera.c
 desktop-portal/dynamic-launcher.c
 desktop-portal/location.c
+desktop-portal/model-session.c
 desktop-portal/screenshot.c
 desktop-portal/settings.c
 desktop-portal/usb.c

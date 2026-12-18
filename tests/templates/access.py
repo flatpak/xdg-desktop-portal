@@ -24,6 +24,8 @@ class AccessParameters:
     delay: int
     response: int
     expect_close: bool
+    results: dict
+    close_first: bool
 
 
 def load(mock, parameters=None):
@@ -36,6 +38,8 @@ def load(mock, parameters=None):
         delay=parameters.get("delay", 200),
         response=parameters.get("response", 0),
         expect_close=parameters.get("expect-close", False),
+        results=parameters.get("results", {}),
+        close_first=parameters.get("close-first", False),
     )
 
 
@@ -71,7 +75,8 @@ def AccessDialog(
         cb_error,
     )
 
-    if params.expect_close:
+    if params.expect_close or params.close_first:
+        params.close_first = False
         request.wait_for_close()
     else:
-        request.respond(Response(params.response, {}), delay=params.delay)
+        request.respond(Response(params.response, params.results), delay=params.delay)

@@ -555,7 +555,13 @@ class Closable:
         """
         return self._impl_closed
 
-    def close(self) -> None:
+    def close(self, *, wait_for_impl=True) -> None:
+        if not wait_for_impl:
+            self._closable_interface.Close()
+            self._impl_closed = True
+            if self._mainloop:
+                self._mainloop.quit()
+            return
         signal_match = None
 
         def cb_impl_closed_by_portal(handle) -> None:
