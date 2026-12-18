@@ -537,6 +537,26 @@ kill_instances (GPtrArray *kill_list)
   return g_steal_pointer (&remaining);
 }
 
+static gboolean
+instance_dir_is_empty (void)
+{
+  g_autofree char *path = NULL;
+  g_autoptr(GFile) dir = NULL;
+  g_autoptr(GFileEnumerator) iter = NULL;
+  g_autoptr(GError) error = NULL;
+  GFileInfo *info;
+
+  path = g_build_filename (g_get_user_runtime_dir (), ".flatpak", NULL);
+  dir = g_file_new_for_path (path);
+  iter = g_file_enumerate_children (dir, G_FILE_ATTRIBUTE_STANDARD_NAME,
+                                    G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
+                                    NULL, &error);
+  if (!iter)
+    return g_error_matches (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
+
+  return g_file_enumerator_iterate (iter, &info, NULL, NULL, NULL) && !info;
+}
+
 static void
 check_background_apps (Background *background)
 {
@@ -548,6 +568,16 @@ check_background_apps (Background *background)
   g_autoptr(GPtrArray) notifications = NULL;
   g_autoptr(GPtrArray) kill_list =
     g_ptr_array_new_with_free_func (g_object_unref);
+  gboolean has_tracked_apps;
+
+  /* A delayed check can otherwise restart the backend during logout.
+   * Keep the normal check if there are stale entries to clean up. */
+  g_mutex_lock (&background->applications_lock);
+  has_tracked_apps = g_hash_table_size (background->applications) > 0;
+  g_mutex_unlock (&background->applications_lock);
+
+  if (!has_tracked_apps && instance_dir_is_empty ())
+    return;
 
   app_states = get_app_states (background);
   if (app_states == NULL)
