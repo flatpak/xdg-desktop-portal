@@ -127,12 +127,12 @@ class TestFilechooser:
             "multiple": multiple,
         }
         request = xdp.Request(dbus_con, filechooser_intf)
-        request.schedule_close(1000)
         request.call(
             "OpenFile",
             parent_window="",
             title=title,
             options=options,
+            reply_handler=lambda _handle: request.schedule_close(1000),
         )
 
         # Only true if the impl.Request was closed too
@@ -538,12 +538,12 @@ class TestFilechooser:
             "current_name": current_name,
         }
         request = xdp.Request(dbus_con, filechooser_intf)
-        request.schedule_close(1000)
         request.call(
             "SaveFile",
             parent_window="",
             title=title,
             options=options,
+            reply_handler=lambda _handle: request.schedule_close(1000),
         )
 
         # Only true if the impl.Request was closed too
