@@ -314,7 +314,8 @@ class AppInfoFlatpak(AppInfo):
     usb_queries: str | None = None
     metadata: bytes | None = None
     entitlements: list[str] | None = None
-    entitlements_version: int = 0
+    # A str is written to the metadata as is, e.g. "1;" as Flatpak writes it
+    entitlements_version: int | str = 0
 
     def __post_init__(self):
         if not self.desktop_file:

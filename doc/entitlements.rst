@@ -78,6 +78,9 @@ Keys
 ``version`` (integer)
    The entitlement version the app is built against. Determines which
    entitlements must be explicitly granted versus implicitly allowed.
+   Like all policy values, Flatpak writes it as a list (``version=1;``). If
+   the list holds more than one version, the highest one is used. If the
+   version cannot be parsed, all entitlements must be explicitly granted.
 
 ``grant`` (string list)
    Semicolon-separated list of entitlement names to grant. Each name is an
