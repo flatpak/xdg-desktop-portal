@@ -142,6 +142,7 @@ handle_set_wallpaper_in_thread_func (GTask *task,
                                           g_variant_builder_end (&opt_builder));
           xdp_request_unexport (request);
         }
+      g_task_return_boolean (task, TRUE);
       return;
     }
 
@@ -152,6 +153,7 @@ handle_set_wallpaper_in_thread_func (GTask *task,
   if (permission == XDP_PERMISSION_NO)
     {
       send_response (request, 2);
+      g_task_return_boolean (task, TRUE);
       return;
     }
 
@@ -204,6 +206,7 @@ handle_set_wallpaper_in_thread_func (GTask *task,
         {
           g_warning ("Failed to show access dialog: %s", error->message);
           send_response (request, 2);
+          g_task_return_boolean (task, TRUE);
           return;
         }
 
@@ -217,6 +220,7 @@ handle_set_wallpaper_in_thread_func (GTask *task,
       if (access_response != 0)
         {
           send_response (request, 2);
+          g_task_return_boolean (task, TRUE);
           return;
         }
     }
@@ -238,6 +242,7 @@ handle_set_wallpaper_in_thread_func (GTask *task,
                                               g_variant_builder_end (&opt_builder));
               xdp_request_unexport (request);
             }
+          g_task_return_boolean (task, TRUE);
           return;
         }
 
@@ -256,6 +261,7 @@ handle_set_wallpaper_in_thread_func (GTask *task,
     {
       g_warning ("Failed to to create wallpaper implementation proxy: %s", error->message);
       send_response (request, 2);
+      g_task_return_boolean (task, TRUE);
       return;
     }
 
@@ -275,6 +281,8 @@ handle_set_wallpaper_in_thread_func (GTask *task,
                                                   NULL,
                                                   handle_set_wallpaper_uri_done,
                                                   g_object_ref (request));
+
+  g_task_return_boolean (task, TRUE);
 }
 
 static gboolean

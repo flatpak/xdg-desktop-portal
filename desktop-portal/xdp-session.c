@@ -259,6 +259,8 @@ on_peer_disconnect_in_thread_func (GTask        *task,
   SESSION_AUTOLOCK_UNREF (g_object_ref (session));
 
   xdp_session_close (session, FALSE);
+
+  g_task_return_boolean (task, TRUE);
 }
 
 static void

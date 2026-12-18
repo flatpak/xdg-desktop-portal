@@ -275,6 +275,7 @@ handle_call_thread (GTask        *task,
   if (!game_mode_is_allowed_for_app (app_id, &error))
     {
       g_dbus_method_invocation_return_gerror (call->inv, error);
+      g_task_return_boolean (task, TRUE);
       return;
     }
 
@@ -295,6 +296,7 @@ handle_call_thread (GTask        *task,
           g_prefix_error (&error, "Could not get pidns: ");
           g_warning ("GameMode error: %s", error->message);
           g_dbus_method_invocation_return_gerror (call->inv, error);
+          g_task_return_boolean (task, TRUE);
           return;
         }
 
@@ -303,6 +305,7 @@ handle_call_thread (GTask        *task,
           g_prefix_error (&error, "Could not map pids: ");
           g_warning ("GameMode error: %s", error->message);
           g_dbus_method_invocation_return_gerror (call->inv, error);
+          g_task_return_boolean (task, TRUE);
           return;
         }
 
@@ -333,6 +336,7 @@ handle_call_thread (GTask        *task,
                                                  G_DBUS_ERROR_INVALID_ARGS,
                                                  "failed to verify fds as pidfds: %s",
                                                  error->message);
+          g_task_return_boolean (task, TRUE);
           return;
         }
 
@@ -356,6 +360,8 @@ handle_call_thread (GTask        *task,
     g_debug ("Call to GameMode failed: %s", error->message);
 
   g_dbus_method_invocation_return_value (call->inv, g_variant_new ("(i)", r));
+
+  g_task_return_boolean (task, TRUE);
 }
 
 static void
