@@ -115,6 +115,7 @@ if build_documentation
     'system-integration.rst',
     'terminology.rst',
     'testing.rst',
+    'wanted-features.rst',
     'window-identifiers.rst',
     'writing-a-new-backend.rst',
   ]

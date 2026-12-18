@@ -31,3 +31,4 @@ more complex parts of XDG Desktop Portal.
    testing
    architecture
    experimental-portals
+   wanted-features
