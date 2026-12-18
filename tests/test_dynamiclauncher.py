@@ -101,3 +101,35 @@ class TestDynamicLauncher:
 
         file = Path(os.environ["XDG_DATA_HOME"]) / "applications" / desktop_file_name
         assert file.exists()
+
+    def test_prepare_install_invalid_option(self, portals, dbus_con):
+        dynlauncher_intf = xdp.get_portal_iface(dbus_con, "DynamicLauncher")
+
+        request = xdp.Request(dbus_con, dynlauncher_intf)
+        with pytest.raises(dbus.exceptions.DBusException) as excinfo:
+            request.call(
+                "PrepareInstall",
+                parent_window="",
+                name="App Name",
+                icon_v=dbus.Struct(
+                    (
+                        "bytes",
+                        dbus.ByteArray(SVG_IMAGE_DATA.encode("utf-8"), variant_level=1),
+                    ),
+                    signature="sv",
+                    variant_level=1,
+                ),
+                options={"launcher_type": dbus.UInt32(0x3)},
+            )
+
+        e = excinfo.value
+        assert e.get_dbus_name() == "org.freedesktop.portal.Error.InvalidArgument"
+        assert "Invalid launcher type" in e.get_dbus_message()
+
+        # The failed request must not stay exported on the bus
+        with pytest.raises(dbus.exceptions.DBusException) as req_excinfo:
+            request.request_interface.Close()
+        assert (
+            req_excinfo.value.get_dbus_name()
+            == "org.freedesktop.DBus.Error.UnknownMethod"
+        )

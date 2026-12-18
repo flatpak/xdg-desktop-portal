@@ -316,6 +316,33 @@ class TestInputCapture:
         session = InputcaptureSession(dbus_con)
         session.create_legacy(capabilities=0b1)  # KEYBOARD
 
+    def test_create_session_invalid_capabilities(self, portals, dbus_con):
+        inputcapture_intf = xdp.get_portal_iface(dbus_con, "InputCapture")
+
+        request = xdp.Request(dbus_con, inputcapture_intf)
+        options = dbus.Dictionary(
+            {
+                "capabilities": dbus.UInt32(0b1000, variant_level=1),
+                "session_handle_token": dbus.String("session_token0", variant_level=1),
+            },
+            signature="sv",
+        )
+
+        with pytest.raises(dbus.exceptions.DBusException) as excinfo:
+            request.call("CreateSession", parent_window="", options=options)
+
+        e = excinfo.value
+        assert e.get_dbus_name() == "org.freedesktop.portal.Error.InvalidArgument"
+        assert "Unsupported capability" in e.get_dbus_message()
+
+        # The failed request must not stay exported on the bus
+        with pytest.raises(dbus.exceptions.DBusException) as req_excinfo:
+            request.request_interface.Close()
+        assert (
+            req_excinfo.value.get_dbus_name()
+            == "org.freedesktop.DBus.Error.UnknownMethod"
+        )
+
     @pytest.mark.parametrize(
         "template_params",
         (

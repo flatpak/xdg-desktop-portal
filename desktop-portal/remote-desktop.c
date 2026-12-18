@@ -372,6 +372,7 @@ handle_create_session (XdpDbusRemoteDesktop *object,
   session = XDP_SESSION (remote_desktop_session_new (remote_desktop, arg_options, request, &error));
   if (!session)
     {
+      xdp_request_unexport (request);
       g_dbus_method_invocation_return_gerror (invocation, error);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
@@ -563,6 +564,17 @@ handle_select_devices (XdpDbusRemoteDesktop *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
+  if (!xdp_filter_options (arg_options, &options_builder,
+                           remote_desktop_select_devices_options,
+                           G_N_ELEMENTS (remote_desktop_select_devices_options),
+                           NULL, &error))
+    {
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
+
+  options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
+
   impl_request = xdp_dbus_impl_request_proxy_new_sync (
     g_dbus_proxy_get_connection (G_DBUS_PROXY (remote_desktop->impl)),
     G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
@@ -576,25 +588,14 @@ handle_select_devices (XdpDbusRemoteDesktop *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  xdp_request_set_impl_request (request, impl_request);
-  xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
-
-  if (!xdp_filter_options (arg_options, &options_builder,
-                           remote_desktop_select_devices_options,
-                           G_N_ELEMENTS (remote_desktop_select_devices_options),
-                           NULL, &error))
-    {
-      g_dbus_method_invocation_return_gerror (invocation, error);
-      return G_DBUS_METHOD_INVOCATION_HANDLED;
-    }
-
-  options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
-
   /* If 'restore_token' is passed, lookup the corresponding data in the
    * permission store and / or the GHashTable with transient permissions.
    * Portal implementations do not have access to the restore token.
    */
   replace_remote_desktop_restore_token_with_data (session, &options, &error);
+
+  xdp_request_set_impl_request (request, impl_request);
+  xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
 
   g_object_set_qdata_full (G_OBJECT (request),
                            quark_request_session,

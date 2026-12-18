@@ -651,22 +651,6 @@ handle_prepare_install (XdpDbusDynamicLauncher *object,
 
   REQUEST_AUTOLOCK (request);
 
-  impl_request = xdp_dbus_impl_request_proxy_new_sync (
-    g_dbus_proxy_get_connection (G_DBUS_PROXY (dynamic_launcher->impl)),
-    G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
-    g_dbus_proxy_get_name (G_DBUS_PROXY (dynamic_launcher->impl)),
-    xdp_request_get_object_path (request),
-    NULL, &error);
-
-  if (!impl_request)
-    {
-      g_dbus_method_invocation_return_gerror (invocation, error);
-      return G_DBUS_METHOD_INVOCATION_HANDLED;
-    }
-
-  xdp_request_set_impl_request (request, impl_request);
-  xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
-
   if (!xdp_filter_options (arg_options, &opt_builder,
                            prepare_install_options, G_N_ELEMENTS (prepare_install_options),
                            dynamic_launcher, &error))
@@ -684,6 +668,22 @@ handle_prepare_install (XdpDbusDynamicLauncher *object,
                                              _("Dynamic launcher icon failed validation"));
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
+
+  impl_request = xdp_dbus_impl_request_proxy_new_sync (
+    g_dbus_proxy_get_connection (G_DBUS_PROXY (dynamic_launcher->impl)),
+    G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
+    g_dbus_proxy_get_name (G_DBUS_PROXY (dynamic_launcher->impl)),
+    xdp_request_get_object_path (request),
+    NULL, &error);
+
+  if (!impl_request)
+    {
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
+
+  xdp_request_set_impl_request (request, impl_request);
+  xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
 
   g_object_set_data_full (G_OBJECT (request), "dynamic-launcher",
                           g_object_ref (dynamic_launcher), g_object_unref);

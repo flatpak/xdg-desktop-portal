@@ -297,6 +297,7 @@ handle_create_session (XdpDbusScreenCast *object,
                                                   &error));
   if (!session)
     {
+      xdp_request_unexport (request);
       g_dbus_method_invocation_return_gerror (invocation, error);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
@@ -590,6 +591,17 @@ handle_select_sources (XdpDbusScreenCast *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
+  if (!xdp_filter_options (arg_options, &options_builder,
+                           screen_cast_select_sources_options,
+                           G_N_ELEMENTS (screen_cast_select_sources_options),
+                           screen_cast, &error))
+    {
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
+
+  options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
+
   impl_request = xdp_dbus_impl_request_proxy_new_sync (
     g_dbus_proxy_get_connection (G_DBUS_PROXY (screen_cast->impl)),
     G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
@@ -603,20 +615,6 @@ handle_select_sources (XdpDbusScreenCast *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  xdp_request_set_impl_request (request, impl_request);
-  xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
-
-  if (!xdp_filter_options (arg_options, &options_builder,
-                           screen_cast_select_sources_options,
-                           G_N_ELEMENTS (screen_cast_select_sources_options),
-                           screen_cast, &error))
-    {
-      g_dbus_method_invocation_return_gerror (invocation, error);
-      return G_DBUS_METHOD_INVOCATION_HANDLED;
-    }
-
-  options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
-
   /* If 'restore_token' is passed, lookup the corresponding data in the
    * permission store and / or the GHashTable with transient permissions.
    * Portal implementations do not have access to the restore token.
@@ -626,6 +624,9 @@ handle_select_sources (XdpDbusScreenCast *object,
       g_dbus_method_invocation_return_gerror (invocation, error);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
+
+  xdp_request_set_impl_request (request, impl_request);
+  xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
 
   g_object_set_qdata_full (G_OBJECT (request),
                            quark_request_session,

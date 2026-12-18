@@ -64,6 +64,14 @@ class TestRemoteDesktop:
         assert e.get_dbus_name() == "org.freedesktop.portal.Error.InvalidArgument"
         assert "Invalid token" in e.get_dbus_message()
 
+        # The failed request must not stay exported on the bus
+        with pytest.raises(dbus.exceptions.DBusException) as req_excinfo:
+            request.request_interface.Close()
+        assert (
+            req_excinfo.value.get_dbus_name()
+            == "org.freedesktop.DBus.Error.UnknownMethod"
+        )
+
     @pytest.mark.parametrize(
         "template_params", ({"remotedesktop": {"force-close": 500}},)
     )

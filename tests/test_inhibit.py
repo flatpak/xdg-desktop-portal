@@ -91,6 +91,30 @@ class TestInhibit:
         assert e.get_dbus_name() == "org.freedesktop.portal.Error.InvalidArgument"
         assert "Invalid token" in e.get_dbus_message()
 
+    @pytest.mark.parametrize(
+        "token", ("Invalid-Token&", "", "/foo", "something-else", "😄")
+    )
+    def test_create_monitor_invalid_session_token(self, portals, dbus_con, token):
+        inhibit_intf = xdp.get_portal_iface(dbus_con, "Inhibit")
+
+        request = xdp.Request(dbus_con, inhibit_intf)
+        options = {"session_handle_token": token}
+
+        with pytest.raises(dbus.exceptions.DBusException) as excinfo:
+            request.call("CreateMonitor", window="", options=options)
+
+        e = excinfo.value
+        assert e.get_dbus_name() == "org.freedesktop.portal.Error.InvalidArgument"
+        assert "Invalid token" in e.get_dbus_message()
+
+        # The failed request must not stay exported on the bus
+        with pytest.raises(dbus.exceptions.DBusException) as req_excinfo:
+            request.request_interface.Close()
+        assert (
+            req_excinfo.value.get_dbus_name()
+            == "org.freedesktop.DBus.Error.UnknownMethod"
+        )
+
     @pytest.mark.parametrize("template_params", ({"inhibit": {"response": 1}},))
     def test_cancel(self, portals, dbus_con, xdp_app_info):
         app_id = xdp_app_info.app_id

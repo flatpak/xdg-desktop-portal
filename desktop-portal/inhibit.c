@@ -392,6 +392,7 @@ handle_create_monitor (XdpDbusInhibit *object,
   session = XDP_SESSION (inhibit_session_new (inhibit, arg_options, request, &error));
   if (!session)
     {
+      xdp_request_unexport (request);
       g_dbus_method_invocation_return_gerror (invocation, error);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
