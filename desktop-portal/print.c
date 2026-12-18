@@ -120,9 +120,12 @@ validate_supported_output_file_formats (const char  *key,
 }
 
 static XdpOptionKey print_options[] = {
-  { "token", G_VARIANT_TYPE_UINT32, NULL },
-  { "modal", G_VARIANT_TYPE_BOOLEAN, NULL },
-  { "supported_output_file_formats", G_VARIANT_TYPE_STRING_ARRAY, validate_supported_output_file_formats },
+  { "token", G_VARIANT_TYPE_UINT32, NULL,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
+  { "modal", G_VARIANT_TYPE_BOOLEAN, NULL,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
+  { "supported_output_file_formats", G_VARIANT_TYPE_STRING_ARRAY,
+    validate_supported_output_file_formats, XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
 };
 
 static gboolean
@@ -155,6 +158,14 @@ handle_print (XdpDbusPrint *object,
 
   REQUEST_AUTOLOCK (request);
 
+  if (!xdp_filter_options (arg_options, &opt_builder,
+                           print_options, G_N_ELEMENTS (print_options),
+                           NULL, &error))
+    {
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
+
   impl_request = xdp_dbus_impl_request_proxy_new_sync (g_dbus_proxy_get_connection (G_DBUS_PROXY (print->impl)),
                                                        G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
                                                        g_dbus_proxy_get_name (G_DBUS_PROXY (print->impl)),
@@ -169,9 +180,6 @@ handle_print (XdpDbusPrint *object,
   xdp_request_set_impl_request (request, impl_request);
   xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
 
-  xdp_filter_options (arg_options, &opt_builder,
-                      print_options, G_N_ELEMENTS (print_options),
-                      NULL, NULL);
   xdp_dbus_impl_print_call_print(print->impl,
                                  xdp_request_get_object_path (request),
                                  app_id,
@@ -190,9 +198,12 @@ handle_print (XdpDbusPrint *object,
 }
 
 static XdpOptionKey response_options[] = {
-  { "settings", G_VARIANT_TYPE_VARDICT, NULL },
-  { "page-setup", G_VARIANT_TYPE_VARDICT, NULL },
-  { "token", G_VARIANT_TYPE_UINT32, NULL }
+  { "settings", G_VARIANT_TYPE_VARDICT, NULL,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
+  { "page-setup", G_VARIANT_TYPE_VARDICT, NULL,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
+  { "token", G_VARIANT_TYPE_UINT32, NULL,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID }
 };
 
 static void
@@ -236,11 +247,16 @@ prepare_print_done (GObject *source,
 }
 
 static XdpOptionKey prepare_print_options[] = {
-  { "modal", G_VARIANT_TYPE_BOOLEAN },
-  { "accept_label", G_VARIANT_TYPE_STRING },
-  { "supported_output_file_formats", G_VARIANT_TYPE_STRING_ARRAY, validate_supported_output_file_formats },
-  { "has_current_page", G_VARIANT_TYPE_BOOLEAN },
-  { "has_selected_pages", G_VARIANT_TYPE_BOOLEAN },
+  { "modal", G_VARIANT_TYPE_BOOLEAN, NULL,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
+  { "accept_label", G_VARIANT_TYPE_STRING, NULL,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
+  { "supported_output_file_formats", G_VARIANT_TYPE_STRING_ARRAY,
+    validate_supported_output_file_formats, XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
+  { "has_current_page", G_VARIANT_TYPE_BOOLEAN, NULL,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
+  { "has_selected_pages", G_VARIANT_TYPE_BOOLEAN, NULL,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
 };
 
 static gboolean
@@ -272,6 +288,14 @@ handle_prepare_print (XdpDbusPrint *object,
 
   REQUEST_AUTOLOCK (request);
 
+  if (!xdp_filter_options (arg_options, &opt_builder,
+                           prepare_print_options, G_N_ELEMENTS (prepare_print_options),
+                           NULL, &error))
+    {
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
+
   impl_request = xdp_dbus_impl_request_proxy_new_sync (g_dbus_proxy_get_connection (G_DBUS_PROXY (print->impl)),
                                                        G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
                                                        g_dbus_proxy_get_name (G_DBUS_PROXY (print->impl)),
@@ -286,9 +310,6 @@ handle_prepare_print (XdpDbusPrint *object,
   xdp_request_set_impl_request (request, impl_request);
   xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
 
-  xdp_filter_options (arg_options, &opt_builder,
-                      prepare_print_options, G_N_ELEMENTS (prepare_print_options),
-                      NULL, NULL);
   xdp_dbus_impl_print_call_prepare_print (print->impl,
                                           xdp_request_get_object_path (request),
                                           app_id,

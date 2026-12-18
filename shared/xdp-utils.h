@@ -84,10 +84,19 @@ typedef gboolean (*XdpOptionKeyValidate) (const char  *key,
                                           gpointer     user_data,
                                           GError     **error);
 
+typedef enum {
+  XDP_OPTION_KEY_FLAGS_NONE = 0,
+  /* Drop options that fail validation instead of failing the whole
+   * request. Use this for options that are merely advisory and whose
+   * absence is fine, so that clients are not rejected over them. */
+  XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID = 1 << 0,
+} XdpOptionKeyFlags;
+
 typedef struct {
   const char *key;
   const GVariantType *type;
   XdpOptionKeyValidate validate;
+  XdpOptionKeyFlags flags;
 } XdpOptionKey;
 
 gboolean xdp_filter_options (GVariant            *options_in,

@@ -100,8 +100,10 @@ validate_set_on (const char  *key,
 }
 
 static XdpOptionKey wallpaper_options[] = {
-  { "show-preview", G_VARIANT_TYPE_BOOLEAN, NULL },
-  { "set-on", G_VARIANT_TYPE_STRING, validate_set_on }
+  { "show-preview", G_VARIANT_TYPE_BOOLEAN, NULL,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
+  { "set-on", G_VARIANT_TYPE_STRING, validate_set_on,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID }
 };
 
 static void

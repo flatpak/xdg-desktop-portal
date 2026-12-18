@@ -57,7 +57,8 @@ validate_reason (const char  *key,
 }
 
 static XdpOptionKey user_information_options[] = {
-  { "reason", G_VARIANT_TYPE_STRING, validate_reason },
+  { "reason", G_VARIANT_TYPE_STRING, validate_reason,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID },
 };
 
 static gboolean

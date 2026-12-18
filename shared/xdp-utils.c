@@ -289,7 +289,6 @@ xdp_filter_options (GVariant            *options,
                     GError             **error)
 {
   int i;
-  gboolean ret = TRUE;
 
   for (i = 0; i < n_supported_options; i++)
     {
@@ -303,13 +302,17 @@ xdp_filter_options (GVariant            *options,
           value = g_variant_lookup_value (options, supported_options[i].key, NULL);
           if (value)
             {
+              if (supported_options[i].flags & XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID)
+                continue;
+
               if (error && *error == NULL)
                 g_set_error (error, XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT,
                              "Expected type '%s' for option '%s', got '%s'",
                              g_variant_type_peek_string (supported_options[i].type),
                              supported_options[i].key,
                              g_variant_type_peek_string (g_variant_get_type (value)));
-              ret = FALSE;
+
+              return FALSE;
             }
 
           continue;
@@ -325,18 +328,20 @@ xdp_filter_options (GVariant            *options,
                                               user_data,
                                               &local_error))
             {
+              if (supported_options[i].flags & XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID)
+                continue;
+
               if (error && *error == NULL)
                 g_propagate_error (error, g_steal_pointer (&local_error));
-              ret = FALSE;
 
-              continue;
+              return FALSE;
             }
         }
 
       g_variant_builder_add (filtered, "{sv}", supported_options[i].key, value);
     }
 
-  return ret;
+  return TRUE;
 }
 
 static const GDBusErrorEntry xdg_desktop_portal_error_entries[] = {

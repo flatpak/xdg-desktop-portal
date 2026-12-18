@@ -111,7 +111,8 @@ validate_reason (const char  *key,
 }
 
 static XdpOptionKey inhibit_options[] = {
-  { "reason", G_VARIANT_TYPE_STRING, validate_reason }
+  { "reason", G_VARIANT_TYPE_STRING, validate_reason,
+    XDP_OPTION_KEY_FLAGS_DROP_ON_INVALID }
 };
 
 static gboolean
@@ -143,9 +144,13 @@ handle_inhibit (XdpDbusInhibit *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  xdp_filter_options (arg_options, &opt_builder,
-                      inhibit_options, G_N_ELEMENTS (inhibit_options),
-                      NULL, NULL);
+  if (!xdp_filter_options (arg_options, &opt_builder,
+                           inhibit_options, G_N_ELEMENTS (inhibit_options),
+                           NULL, &error))
+    {
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
 
   options = g_variant_ref_sink (g_variant_builder_end (&opt_builder));
 
