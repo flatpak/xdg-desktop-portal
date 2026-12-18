@@ -22,6 +22,8 @@
 gboolean xdp_is_valid_app_id (const char *string);
 gboolean xdp_is_valid_token (const char *string);
 
+char * xdp_app_id_to_object_path (const char *app_id);
+
 
 typedef enum
 {
