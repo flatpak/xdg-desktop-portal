@@ -119,6 +119,12 @@ xdp_request_dex_close (XdpRequestDex *request)
     dex_promise_resolve_boolean (request->close_promise, TRUE);
 }
 
+gboolean
+xdp_request_dex_is_closed (XdpRequestDex *request)
+{
+  return !request->exported;
+}
+
 static gboolean
 xdp_request_dex_handle_close (XdpDbusRequest        *object,
                               GDBusMethodInvocation *invocation)
