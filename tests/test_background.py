@@ -106,12 +106,16 @@ class TestBackground:
         else:
             assert exec == "/bin/true test"
 
-    def test_autostart_disable(self, portals, dbus_con, xdp_app_info):
+    @pytest.mark.parametrize("autostart_disable_option", [False, None])
+    def test_autostart_disable(
+        self, portals, dbus_con, xdp_app_info, autostart_disable_option
+    ):
         app_id = xdp_app_info.app_id
         background_intf = xdp.get_portal_iface(dbus_con, "Background")
         desktop_file = self.get_autostart_path(app_id)
 
         reason = "Testing portals"
+        assert not desktop_file.exists()
 
         request = xdp.Request(dbus_con, background_intf)
         options = {
@@ -142,6 +146,10 @@ class TestBackground:
         options = {
             "reason": reason,
         }
+
+        if autostart_disable_option is not None:
+            options["autostart"] = autostart_disable_option
+
         response = request.call(
             "RequestBackground",
             parent_window="",
