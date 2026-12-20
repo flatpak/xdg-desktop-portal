@@ -258,6 +258,30 @@ class TestBackground:
         }
         self.call_request_and_expect_invalid_argument(dbus_con, options)
 
+    def test_reason_length_boundary(self, portals, dbus_con):
+        """
+        The length boundary is not specified in the spec, but we use this test
+        to safeguard current behavior.
+        """
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+
+        request = xdp.Request(dbus_con, background_intf)
+        options = {"reason": "a" * 256}
+
+        response = request.call(
+            "RequestBackground",
+            parent_window="",
+            options=options,
+        )
+
+        assert response
+        assert response.response == 0
+
+        request = xdp.Request(dbus_con, background_intf)
+        options = {"reason": "a" * 257}
+
+        self.call_request_and_expect_invalid_argument(dbus_con, options)
+
     def call_request_and_expect_invalid_argument(self, dbus_con, options):
         background_intf = xdp.get_portal_iface(dbus_con, "Background")
 
