@@ -45,11 +45,9 @@ class TestBackground:
         background_intf = xdp.get_portal_iface(dbus_con, "Background")
         desktop_file = self.get_autostart_path(app_id)
 
-        reason = "Testing portals"
-
         request = xdp.Request(dbus_con, background_intf)
         options = {
-            "reason": reason,
+            "reason": "Testing portals",
         }
         response = request.call(
             "RequestBackground",
@@ -68,17 +66,12 @@ class TestBackground:
         app_id = xdp_app_info.app_id
         background_intf = xdp.get_portal_iface(dbus_con, "Background")
 
-        reason = "Testing portals"
-        autostart = True
-        commandline = ["/bin/true", "test"]
-        dbus_activatable = True
-
         request = xdp.Request(dbus_con, background_intf)
         options = {
-            "reason": reason,
-            "autostart": autostart,
-            "commandline": commandline,
-            "dbus-activatable": dbus_activatable,
+            "reason": "Testing portals",
+            "autostart": True,
+            "commandline": ["/bin/true", "test"],
+            "dbus-activatable": True,
         }
         response = request.call(
             "RequestBackground",
@@ -119,12 +112,11 @@ class TestBackground:
         desktop_file = self.get_autostart_path(app_id)
 
         reason = "Testing portals"
-        autostart = True
 
         request = xdp.Request(dbus_con, background_intf)
         options = {
             "reason": reason,
-            "autostart": autostart,
+            "autostart": True,
         }
         response = request.call(
             "RequestBackground",
