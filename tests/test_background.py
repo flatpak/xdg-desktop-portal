@@ -163,25 +163,36 @@ class TestBackground:
 
         assert not desktop_file.exists()
 
-    def test_long_reason(self, portals, dbus_con):
-        background_intf = xdp.get_portal_iface(dbus_con, "Background")
-
-        reason = (
+    @pytest.mark.parametrize(
+        "reason",
+        [
+            dbus.Array([], signature="s"),
+            dbus.Boolean(True),
+            dbus.Byte(0),
+            dbus.ByteArray(b""),
+            dbus.Dictionary({}, signature="ss"),
+            dbus.Double(1.23),
+            dbus.Int32(123456),
             "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
-            + "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
-            + "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
-        )
-        autostart = True
-        commandline = ["/bin/true", "test"]
-        dbus_activatable = True
-
-        request = xdp.Request(dbus_con, background_intf)
+                + "012345678901234567890123456789012345678901234567890123456789012345678901234567890123"
+                + "456789012345678901234567890123456789012345678901234567890123456789012345678901234567"
+                + "890123456789",
+            dbus.Struct([0], signature="i"),
+        ]
+    )
+    def test_request_invalid_reasons(self, portals, dbus_con, reason):
         options = {
             "reason": reason,
-            "autostart": autostart,
-            "commandline": commandline,
-            "dbus-activatable": dbus_activatable,
+            "autostart": True,
+            "commandline": ["/bin/true"],
+            "dbus-activatable": True,
         }
+        self.call_request_and_expect_invalid_argument(dbus_con, options)
+
+    def call_request_and_expect_invalid_argument(self, dbus_con, options):
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+
+        request = xdp.Request(dbus_con, background_intf)
         with pytest.raises(dbus.exceptions.DBusException) as excinfo:
             request.call(
                 "RequestBackground",
