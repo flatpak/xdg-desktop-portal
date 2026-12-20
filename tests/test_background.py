@@ -174,11 +174,11 @@ class TestBackground:
             dbus.Double(1.23),
             dbus.Int32(123456),
             "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
-                + "012345678901234567890123456789012345678901234567890123456789012345678901234567890123"
-                + "456789012345678901234567890123456789012345678901234567890123456789012345678901234567"
-                + "890123456789",
+            + "012345678901234567890123456789012345678901234567890123456789012345678901234567890123"
+            + "456789012345678901234567890123456789012345678901234567890123456789012345678901234567"
+            + "890123456789",
             dbus.Struct([0], signature="i"),
-        ]
+        ],
     )
     def test_request_invalid_reasons(self, portals, dbus_con, reason):
         options = {
@@ -186,6 +186,75 @@ class TestBackground:
             "autostart": True,
             "commandline": ["/bin/true"],
             "dbus-activatable": True,
+        }
+        self.call_request_and_expect_invalid_argument(dbus_con, options)
+
+    @pytest.mark.parametrize(
+        "autostart",
+        [
+            dbus.Array([], signature="s"),
+            dbus.Byte(0),
+            dbus.ByteArray(b""),
+            dbus.Dictionary({}, signature="ss"),
+            dbus.Double(1.23),
+            dbus.Int32(123456),
+            dbus.String("true"),
+            dbus.Struct([0], signature="i"),
+        ],
+    )
+    def test_request_invalid_autostart(self, portals, dbus_con, autostart):
+        options = {
+            "reason": "test",
+            "autostart": autostart,
+            "commandline": ["/bin/true"],
+            "dbus-activatable": True,
+        }
+        self.call_request_and_expect_invalid_argument(dbus_con, options)
+
+    @pytest.mark.parametrize(
+        "commandline",
+        [
+            dbus.Array([], signature="s"),
+            [""],
+            dbus.Boolean(True),
+            dbus.Byte(0),
+            dbus.ByteArray(b""),
+            dbus.Dictionary({}, signature="ss"),
+            dbus.Double(1.23),
+            dbus.Int32(123456),
+            dbus.String("true"),
+        ],
+    )
+    def test_request_invalid_commandline(self, portals, dbus_con, commandline):
+        options = {
+            "reason": "test",
+            "autostart": True,
+            "commandline": commandline,
+            "dbus-activatable": True,
+        }
+        self.call_request_and_expect_invalid_argument(dbus_con, options)
+
+    @pytest.mark.parametrize(
+        "dbus_activatable",
+        [
+            dbus.Array([], signature="s"),
+            dbus.Byte(0),
+            dbus.ByteArray(b""),
+            dbus.Dictionary({}, signature="ss"),
+            dbus.Double(1.23),
+            dbus.Int32(123456),
+            dbus.String("true"),
+            dbus.Struct([0], signature="i"),
+        ],
+    )
+    def test_request_invalid_dbus_activatable(
+        self, portals, dbus_con, dbus_activatable
+    ):
+        options = {
+            "reason": "test",
+            "autostart": True,
+            "commandline": ["/bin/true"],
+            "dbus-activatable": dbus_activatable,
         }
         self.call_request_and_expect_invalid_argument(dbus_con, options)
 
