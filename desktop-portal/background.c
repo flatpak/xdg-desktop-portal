@@ -1038,6 +1038,7 @@ validate_commandline (const char  *key,
                       GError     **error)
 {
   gsize length;
+  gboolean has_non_empty_parts = FALSE;
   g_autofree const char **strv = g_variant_get_strv (value, &length);
 
   if (strv[0] == NULL)
@@ -1058,6 +1059,22 @@ validate_commandline (const char  *key,
     {
       g_set_error (error, XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT,
                    "First commandline item can't start with whitespace nor hyphens");
+      return FALSE;
+    }
+
+  for (guint i = 0; i < length; i++)
+    {
+      if (g_utf8_strlen (strv[i], -1) > 0)
+        {
+          has_non_empty_parts = TRUE;
+          break;
+        }
+    }
+
+  if (!has_non_empty_parts)
+    {
+      g_set_error (error, XDG_DESKTOP_PORTAL_ERROR, XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT,
+                   "Commandline can't be empty");
       return FALSE;
     }
 
