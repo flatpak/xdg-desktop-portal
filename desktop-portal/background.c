@@ -887,8 +887,6 @@ handle_request_background_in_thread_func (GTask *task,
   g_autofree const char **autostart_exec = { NULL };
   gboolean activatable = FALSE;
 
-  REQUEST_AUTOLOCK (request);
-
   options = (GVariant *)g_object_get_data (G_OBJECT (request), "options");
   g_variant_lookup (options, "reason", "&s", &reason);
   g_variant_lookup (options, "autostart", "b", &autostart_requested);
@@ -970,6 +968,11 @@ handle_request_background_in_thread_func (GTask *task,
         }
     }
 
+  REQUEST_AUTOLOCK (request);
+
+  if (!request->exported)
+    return;
+
   if (allowed)
     {
       g_debug ("Setting autostart for %s to %s", id,
@@ -996,19 +999,16 @@ handle_request_background_in_thread_func (GTask *task,
         }
     }
 
-  if (request->exported)
-    {
-      g_auto(GVariantBuilder) results =
-        G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
+    g_auto(GVariantBuilder) results =
+      G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
 
-      g_variant_builder_add (&results, "{sv}", "background", g_variant_new_boolean (allowed));
-      g_variant_builder_add (&results, "{sv}", "autostart", g_variant_new_boolean (autostart_enabled));
+    g_variant_builder_add (&results, "{sv}", "background", g_variant_new_boolean (allowed));
+    g_variant_builder_add (&results, "{sv}", "autostart", g_variant_new_boolean (autostart_enabled));
 
-      xdp_dbus_request_emit_response (XDP_DBUS_REQUEST (request),
-                                      portal_response,
-                                      g_variant_builder_end (&results));
-      xdp_request_unexport (request);
-    }
+    xdp_dbus_request_emit_response (XDP_DBUS_REQUEST (request),
+                                    portal_response,
+                                    g_variant_builder_end (&results));
+    xdp_request_unexport (request);
 }
 
 static gboolean
@@ -1109,8 +1109,6 @@ handle_request_background (XdpDbusBackground *object,
     G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
   g_autoptr(GVariant) options = NULL;
 
-  REQUEST_AUTOLOCK (request);
-
   if (!xdp_filter_options (arg_options, &opt_builder,
                            background_options, G_N_ELEMENTS (background_options),
                            NULL, &error))
@@ -1138,6 +1136,9 @@ handle_request_background (XdpDbusBackground *object,
     }
 
   xdp_request_set_impl_request (request, impl_request);
+
+  REQUEST_AUTOLOCK (request);
+  
   xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
 
   xdp_dbus_background_complete_request_background (object, invocation, xdp_request_get_object_path (request));
