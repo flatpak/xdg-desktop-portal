@@ -624,6 +624,7 @@ get_bwrap_pidfd (const char  *instance,
                  GError     **error)
 {
   g_autoptr(JsonNode) root = NULL;
+  g_autoptr(GError) local_error = NULL;
   g_autofd int fd = -1;
   pid_t pid;
 
@@ -642,8 +643,16 @@ get_bwrap_pidfd (const char  *instance,
   if (pid == 0)
     return -1;
 
-  if (!xdp_pid_to_pidfd (pid, &fd, error))
-    return -1;
+  if (!xdp_pid_to_pidfd (pid, &fd, &local_error))
+    {
+      /* Treat permission errors here like not supported errors */
+      if (g_error_matches (local_error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED))
+        g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                     "%s", local_error->message);
+      else
+        g_propagate_error (error, g_steal_pointer (&local_error));
+      return -1;
+    }
 
   /* Ensure the caller is still alive; defense-in-depth to avoid any kind
    * of races in the pid to pidfd lookup above. */
@@ -908,7 +917,8 @@ xdp_app_info_flatpak_new (const char  *sender,
           return NULL;
         }
 
-      g_info ("Pidfds not supported by the kernel");
+      g_info ("Pidfds not available, pid namespace mapping disabled: %s",
+              local_error->message);
     }
 
   flags |= XDP_APP_INFO_FLAG_SUPPORTS_OPATH;
