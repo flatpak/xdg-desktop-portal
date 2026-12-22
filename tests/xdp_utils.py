@@ -580,7 +580,7 @@ class Closable:
 
     def schedule_close(self, timeout_ms=300):
         """
-        Schedule an automatic Close() on the given timeout in milliseconds.
+        Call Close() automatically after timeout_ms milliseconds.
         """
         assert 0 < timeout_ms < DBUS_TIMEOUT
         GLib.timeout_add(timeout_ms * 10 if is_valgrind() else timeout_ms, self.close)
