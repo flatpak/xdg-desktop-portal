@@ -583,6 +583,9 @@ class Closable:
         Call Close() automatically after timeout_ms milliseconds.
         """
         assert 0 < timeout_ms < DBUS_TIMEOUT
+        self._start_close_timer(timeout_ms)
+
+    def _start_close_timer(self, timeout_ms: int) -> None:
         GLib.timeout_add(timeout_ms * 10 if is_valgrind() else timeout_ms, self.close)
 
 
@@ -612,6 +615,8 @@ class Request(Closable):
         self.interface = interface
         self.response: Response | None = None
         self.used = False
+        self._replied = False
+        self._pending_close_timeout_ms: int | None = None
         # GLib makes assertions in callbacks impossible, so we wrap all
         # callbacks into a try: except and store the error on the request to
         # be raised later when we're back in the main context
@@ -633,6 +638,17 @@ class Request(Closable):
 
         self.request_interface = dbus.Interface(proxy, "org.freedesktop.portal.Request")
         self.request_interface.connect_to_signal("Response", cb_response)
+
+    def schedule_close(self, timeout_ms=300):
+        """
+        Like :meth:`Closable.schedule_close`, but countdown only starts once
+        the portal replied with the request handle.
+        """
+        assert 0 < timeout_ms < DBUS_TIMEOUT
+        if self._replied:
+            self._start_close_timer(timeout_ms)
+        else:
+            self._pending_close_timeout_ms = timeout_ms
 
     @property
     def handle_token(self) -> dbus.String:
@@ -691,6 +707,11 @@ class Request(Closable):
             try:
                 logger.debug(f"Reply to {methodname} with {self.handle}")
                 assert handle == self.handle
+
+                self._replied = True
+                if self._pending_close_timeout_ms is not None:
+                    self._start_close_timer(self._pending_close_timeout_ms)
+                    self._pending_close_timeout_ms = None
 
                 if reply_handler:
                     reply_handler(handle)
