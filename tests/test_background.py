@@ -457,3 +457,78 @@ class TestBackground:
             assert apps[0]["app_id"] == xdp_app_info.app_id
             assert apps[0]["instance"] == xdp_app_info.instance_id
             assert apps[0]["message"] == status_string
+
+    @pytest.mark.parametrize(
+        "status",
+        [
+            dbus.Array([], signature="s"),
+            dbus.Boolean(True),
+            dbus.Byte(0),
+            dbus.ByteArray(b""),
+            dbus.Dictionary({}, signature="ss"),
+            dbus.Double(1.23),
+            dbus.Int32(123456),
+            dbus.Struct([0], signature="i"),
+        ],
+    )
+    def test_set_invalid_state(self, portals, dbus_con, xdp_app_info, status):
+        if isinstance(xdp_app_info, (xdp.AppInfoHost, xdp.AppInfoSnap)):
+            pytest.skip("Host and Snap applications cannot set background state")
+
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+
+        # Create info file and lock to get update_background_monitor_properties
+        # happy
+        with (
+            create_instance_info_file(xdp_app_info),
+            acquire_instance_running_lock(xdp_app_info),
+        ):
+            with pytest.raises(dbus.exceptions.DBusException) as excinfo:
+                background_intf.SetStatus({"message": status})
+
+            assert (
+                excinfo.value.get_dbus_name()
+                == "org.freedesktop.portal.Error.InvalidArgument"
+            )
+
+    def test_set_state_length_boundary(self, portals, dbus_con, xdp_app_info):
+        if isinstance(xdp_app_info, (xdp.AppInfoHost, xdp.AppInfoSnap)):
+            pytest.skip("Host and Snap applications cannot set background state")
+
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+
+        # Create info file and lock to get update_background_monitor_properties
+        # happy
+        with (
+            create_instance_info_file(xdp_app_info),
+            acquire_instance_running_lock(xdp_app_info),
+        ):
+            status_string = "0" * 96
+
+            background_intf.SetStatus({"message": status_string})
+
+            monitor = dbus_con.get_object(
+                "org.freedesktop.background.Monitor",
+                "/org/freedesktop/background/monitor",
+            )
+            props = dbus.Interface(monitor, "org.freedesktop.DBus.Properties")
+            apps = props.Get("org.freedesktop.background.Monitor", "BackgroundApps")
+
+            assert len(apps) == 1
+            assert apps[0]["app_id"] == xdp_app_info.app_id
+            assert apps[0]["instance"] == xdp_app_info.instance_id
+            assert apps[0]["message"] == status_string
+
+            status_string = "0" * 97
+
+            with pytest.raises(dbus.exceptions.DBusException) as excinfo:
+                background_intf.SetStatus({"message": status_string})
+
+            assert (
+                excinfo.value.get_dbus_name()
+                == "org.freedesktop.portal.Error.InvalidArgument"
+            )
+            assert (
+                "Status message is longer than 96 characters"
+                in excinfo.value.get_dbus_message()
+            )
