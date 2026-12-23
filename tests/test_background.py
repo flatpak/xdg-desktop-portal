@@ -4,6 +4,7 @@
 # This file is formatted with Python Black
 
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 import dbus
@@ -15,10 +16,62 @@ import tests.xdp_utils as xdp
 
 @pytest.fixture
 def required_templates():
-    return {"background": {}}
+    return {
+        "background": {},
+        "access": {},
+    }
+
+
+def get_instance_dir(xdp_app_info):
+    return Path(os.environ["XDG_RUNTIME_DIR"]) / ".flatpak" / xdp_app_info.instance_id
+
+
+@contextmanager
+def create_instance_info_file(xdp_app_info):
+    """Satisfy the assert on app_id in update_background_monitor_properties"""
+    instance_dir = get_instance_dir(xdp_app_info)
+    instance_dir.mkdir(parents=True, exist_ok=True)
+
+    info_file = instance_dir / "info"
+    info_file.write_text(
+        f"[Application]\nname={xdp_app_info.app_id}\nruntime=org.freedesktop.Platform/x86_64/23.08\n"
+    )
+
+    yield
+
+    info_file.unlink()
+
+
+@contextmanager
+def acquire_instance_running_lock(xdp_app_info):
+    """Necessary in order to get flatpak_instance_is_running to return true"""
+    import fcntl
+
+    instance_dir = get_instance_dir(xdp_app_info)
+
+    instance_dir.mkdir(parents=True, exist_ok=True)
+
+    ref_file = instance_dir / ".ref"
+    ref_file.touch()
+
+    with open(instance_dir / ".ref", "r") as ref:
+        fcntl.lockf(ref, fcntl.LOCK_SH)
+        yield
+
+    ref_file.unlink()
 
 
 class TestBackground:
+    def set_permission(self, dbus_con, app_id, permission):
+        perm_store_intf = xdp.get_permission_store_iface(dbus_con)
+        perm_store_intf.SetPermission(
+            "background",
+            True,
+            "background",
+            app_id,
+            [permission],
+        )
+
     def get_autostart_path(self, app_id):
         return Path(os.environ["XDG_CONFIG_HOME"]) / "autostart" / f"{app_id}.desktop"
 
@@ -45,11 +98,9 @@ class TestBackground:
         background_intf = xdp.get_portal_iface(dbus_con, "Background")
         desktop_file = self.get_autostart_path(app_id)
 
-        reason = "Testing portals"
-
         request = xdp.Request(dbus_con, background_intf)
         options = {
-            "reason": reason,
+            "reason": "Testing portals",
         }
         response = request.call(
             "RequestBackground",
@@ -68,17 +119,12 @@ class TestBackground:
         app_id = xdp_app_info.app_id
         background_intf = xdp.get_portal_iface(dbus_con, "Background")
 
-        reason = "Testing portals"
-        autostart = True
-        commandline = ["/bin/true", "test"]
-        dbus_activatable = True
-
         request = xdp.Request(dbus_con, background_intf)
         options = {
-            "reason": reason,
-            "autostart": autostart,
-            "commandline": commandline,
-            "dbus-activatable": dbus_activatable,
+            "reason": "Testing portals",
+            "autostart": True,
+            "commandline": ["/bin/true", "test"],
+            "dbus-activatable": True,
         }
         response = request.call(
             "RequestBackground",
@@ -113,18 +159,21 @@ class TestBackground:
         else:
             assert exec == "/bin/true test"
 
-    def test_autostart_disable(self, portals, dbus_con, xdp_app_info):
+    @pytest.mark.parametrize("autostart_disable_option", [False, None])
+    def test_autostart_disable(
+        self, portals, dbus_con, xdp_app_info, autostart_disable_option
+    ):
         app_id = xdp_app_info.app_id
         background_intf = xdp.get_portal_iface(dbus_con, "Background")
         desktop_file = self.get_autostart_path(app_id)
 
         reason = "Testing portals"
-        autostart = True
+        assert not desktop_file.exists()
 
         request = xdp.Request(dbus_con, background_intf)
         options = {
             "reason": reason,
-            "autostart": autostart,
+            "autostart": True,
         }
         response = request.call(
             "RequestBackground",
@@ -150,6 +199,10 @@ class TestBackground:
         options = {
             "reason": reason,
         }
+
+        if autostart_disable_option is not None:
+            options["autostart"] = autostart_disable_option
+
         response = request.call(
             "RequestBackground",
             parent_window="",
@@ -163,25 +216,129 @@ class TestBackground:
 
         assert not desktop_file.exists()
 
-    def test_long_reason(self, portals, dbus_con):
-        background_intf = xdp.get_portal_iface(dbus_con, "Background")
-
-        reason = (
+    @pytest.mark.parametrize(
+        "reason",
+        [
+            dbus.Array([], signature="s"),
+            dbus.Boolean(True),
+            dbus.Byte(0),
+            dbus.ByteArray(b""),
+            dbus.Dictionary({}, signature="ss"),
+            dbus.Double(1.23),
+            dbus.Int32(123456),
             "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
-            + "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
-            + "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
-        )
-        autostart = True
-        commandline = ["/bin/true", "test"]
-        dbus_activatable = True
-
-        request = xdp.Request(dbus_con, background_intf)
+            + "012345678901234567890123456789012345678901234567890123456789012345678901234567890123"
+            + "456789012345678901234567890123456789012345678901234567890123456789012345678901234567"
+            + "890123456789",
+            dbus.Struct([0], signature="i"),
+        ],
+    )
+    def test_request_invalid_reasons(self, portals, dbus_con, reason):
         options = {
             "reason": reason,
+            "autostart": True,
+            "commandline": ["/bin/true"],
+            "dbus-activatable": True,
+        }
+        self.call_request_and_expect_invalid_argument(dbus_con, options)
+
+    @pytest.mark.parametrize(
+        "autostart",
+        [
+            dbus.Array([], signature="s"),
+            dbus.Byte(0),
+            dbus.ByteArray(b""),
+            dbus.Dictionary({}, signature="ss"),
+            dbus.Double(1.23),
+            dbus.Int32(123456),
+            dbus.String("true"),
+            dbus.Struct([0], signature="i"),
+        ],
+    )
+    def test_request_invalid_autostart(self, portals, dbus_con, autostart):
+        options = {
+            "reason": "test",
             "autostart": autostart,
+            "commandline": ["/bin/true"],
+            "dbus-activatable": True,
+        }
+        self.call_request_and_expect_invalid_argument(dbus_con, options)
+
+    @pytest.mark.parametrize(
+        "commandline",
+        [
+            dbus.Array([], signature="s"),
+            [""],
+            dbus.Boolean(True),
+            dbus.Byte(0),
+            dbus.ByteArray(b""),
+            dbus.Dictionary({}, signature="ss"),
+            dbus.Double(1.23),
+            dbus.Int32(123456),
+            dbus.String("true"),
+        ],
+    )
+    def test_request_invalid_commandline(self, portals, dbus_con, commandline):
+        options = {
+            "reason": "test",
+            "autostart": True,
             "commandline": commandline,
+            "dbus-activatable": True,
+        }
+        self.call_request_and_expect_invalid_argument(dbus_con, options)
+
+    @pytest.mark.parametrize(
+        "dbus_activatable",
+        [
+            dbus.Array([], signature="s"),
+            dbus.Byte(0),
+            dbus.ByteArray(b""),
+            dbus.Dictionary({}, signature="ss"),
+            dbus.Double(1.23),
+            dbus.Int32(123456),
+            dbus.String("true"),
+            dbus.Struct([0], signature="i"),
+        ],
+    )
+    def test_request_invalid_dbus_activatable(
+        self, portals, dbus_con, dbus_activatable
+    ):
+        options = {
+            "reason": "test",
+            "autostart": True,
+            "commandline": ["/bin/true"],
             "dbus-activatable": dbus_activatable,
         }
+        self.call_request_and_expect_invalid_argument(dbus_con, options)
+
+    def test_reason_length_boundary(self, portals, dbus_con):
+        """
+        The length boundary is not specified in the spec, but we use this test
+        to safeguard current behavior.
+        """
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+
+        request = xdp.Request(dbus_con, background_intf)
+        options = {"reason": "a" * 256}
+
+        response = request.call(
+            "RequestBackground",
+            parent_window="",
+            options=options,
+        )
+
+        assert response
+        assert response.response == 0
+
+        request = xdp.Request(dbus_con, background_intf)
+        options = {"reason": "a" * 257}
+
+        self.call_request_and_expect_invalid_argument(dbus_con, options)
+
+    def call_request_and_expect_invalid_argument(self, dbus_con, options):
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+
+        request = xdp.Request(dbus_con, background_intf)
         with pytest.raises(dbus.exceptions.DBusException) as excinfo:
             request.call(
                 "RequestBackground",
@@ -192,3 +349,186 @@ class TestBackground:
             excinfo.value.get_dbus_name()
             == "org.freedesktop.portal.Error.InvalidArgument"
         )
+
+    @pytest.mark.parametrize(
+        "template_params",
+        (
+            pytest.param(
+                {"access": {"expect-close": True}},
+            ),
+        ),
+    )
+    def test_request_close(self, portals, xdp_app_info, dbus_con):
+        if isinstance(xdp_app_info, xdp.AppInfoHost):
+            pytest.skip("host apps bypass the permission store")
+
+        app_id = xdp_app_info.app_id
+        mock_intf = xdp.get_mock_iface(dbus_con)
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+        request = xdp.Request(dbus_con, background_intf)
+
+        # We can create conditions for cancellation by triggering a permission
+        # request
+        self.set_permission(dbus_con, app_id, "ask")
+
+        # Technically racy, and valgrind is really slow
+        request.schedule_close(3000 if xdp.is_valgrind() else 1000)
+
+        options = {
+            "reason": "reason",
+        }
+        response = request.call(
+            "RequestBackground",
+            parent_window="",
+            options=options,
+        )
+
+        # It's a client-side close so no response should be returned
+        assert response is None
+
+        # Only true if the impl.Request was closed too
+        assert request.closed
+
+        # Check the impl portal was called with the right args
+        method_calls = mock_intf.GetMethodCalls("AccessDialog")
+        assert len(method_calls) == 1
+        _, args = method_calls[-1]
+        assert args[1] == app_id
+
+    @pytest.mark.parametrize("template_params", ({"access": {"response": 1}},))
+    def test_request_cancelled(self, portals, dbus_con, xdp_app_info):
+        if isinstance(xdp_app_info, xdp.AppInfoHost):
+            pytest.skip("host apps bypass the permission store")
+
+        app_id = xdp_app_info.app_id
+        mock_intf = xdp.get_mock_iface(dbus_con)
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+        request = xdp.Request(dbus_con, background_intf)
+
+        # We can create conditions for cancellation by triggering a permission
+        # request
+        self.set_permission(dbus_con, app_id, "ask")
+
+        options = {
+            "reason": "reason",
+        }
+        response = request.call(
+            "RequestBackground",
+            parent_window="",
+            options=options,
+        )
+
+        assert response
+        assert response.response == 1
+
+        # Check the impl portal was called with the right args
+        method_calls = mock_intf.GetMethodCalls("AccessDialog")
+        assert len(method_calls) == 1
+        _, args = method_calls[-1]
+        assert args[1] == app_id
+
+        assert not response.results["background"]
+        assert not response.results["autostart"]
+
+    def test_set_state(self, portals, dbus_con, xdp_app_info):
+        if isinstance(xdp_app_info, (xdp.AppInfoHost, xdp.AppInfoSnap)):
+            pytest.skip("Host and Snap applications cannot set background state")
+
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+
+        # Create info file and lock to get update_background_monitor_properties
+        # happy
+        with (
+            create_instance_info_file(xdp_app_info),
+            acquire_instance_running_lock(xdp_app_info),
+        ):
+            status_string = "Number crunching"
+
+            background_intf.SetStatus({"message": status_string})
+
+            monitor = dbus_con.get_object(
+                "org.freedesktop.background.Monitor",
+                "/org/freedesktop/background/monitor",
+            )
+            props = dbus.Interface(monitor, "org.freedesktop.DBus.Properties")
+            apps = props.Get("org.freedesktop.background.Monitor", "BackgroundApps")
+
+            assert len(apps) == 1
+            assert apps[0]["app_id"] == xdp_app_info.app_id
+            assert apps[0]["instance"] == xdp_app_info.instance_id
+            assert apps[0]["message"] == status_string
+
+    @pytest.mark.parametrize(
+        "status",
+        [
+            dbus.Array([], signature="s"),
+            dbus.Boolean(True),
+            dbus.Byte(0),
+            dbus.ByteArray(b""),
+            dbus.Dictionary({}, signature="ss"),
+            dbus.Double(1.23),
+            dbus.Int32(123456),
+            dbus.Struct([0], signature="i"),
+        ],
+    )
+    def test_set_invalid_state(self, portals, dbus_con, xdp_app_info, status):
+        if isinstance(xdp_app_info, (xdp.AppInfoHost, xdp.AppInfoSnap)):
+            pytest.skip("Host and Snap applications cannot set background state")
+
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+
+        # Create info file and lock to get update_background_monitor_properties
+        # happy
+        with (
+            create_instance_info_file(xdp_app_info),
+            acquire_instance_running_lock(xdp_app_info),
+        ):
+            with pytest.raises(dbus.exceptions.DBusException) as excinfo:
+                background_intf.SetStatus({"message": status})
+
+            assert (
+                excinfo.value.get_dbus_name()
+                == "org.freedesktop.portal.Error.InvalidArgument"
+            )
+
+    def test_set_state_length_boundary(self, portals, dbus_con, xdp_app_info):
+        if isinstance(xdp_app_info, (xdp.AppInfoHost, xdp.AppInfoSnap)):
+            pytest.skip("Host and Snap applications cannot set background state")
+
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+
+        # Create info file and lock to get update_background_monitor_properties
+        # happy
+        with (
+            create_instance_info_file(xdp_app_info),
+            acquire_instance_running_lock(xdp_app_info),
+        ):
+            status_string = "0" * 96
+
+            background_intf.SetStatus({"message": status_string})
+
+            monitor = dbus_con.get_object(
+                "org.freedesktop.background.Monitor",
+                "/org/freedesktop/background/monitor",
+            )
+            props = dbus.Interface(monitor, "org.freedesktop.DBus.Properties")
+            apps = props.Get("org.freedesktop.background.Monitor", "BackgroundApps")
+
+            assert len(apps) == 1
+            assert apps[0]["app_id"] == xdp_app_info.app_id
+            assert apps[0]["instance"] == xdp_app_info.instance_id
+            assert apps[0]["message"] == status_string
+
+            status_string = "0" * 97
+
+            with pytest.raises(dbus.exceptions.DBusException) as excinfo:
+                background_intf.SetStatus({"message": status_string})
+
+            assert (
+                excinfo.value.get_dbus_name()
+                == "org.freedesktop.portal.Error.InvalidArgument"
+            )
+            assert (
+                "Status message is longer than 96 characters"
+                in excinfo.value.get_dbus_message()
+            )
