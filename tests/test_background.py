@@ -4,6 +4,7 @@
 # This file is formatted with Python Black
 
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 import dbus
@@ -19,6 +20,45 @@ def required_templates():
         "background": {},
         "access": {},
     }
+
+
+def get_instance_dir(xdp_app_info):
+    return Path(os.environ["XDG_RUNTIME_DIR"]) / ".flatpak" / xdp_app_info.instance_id
+
+
+@contextmanager
+def create_instance_info_file(xdp_app_info):
+    """Satisfy the assert on app_id in update_background_monitor_properties"""
+    instance_dir = get_instance_dir(xdp_app_info)
+    instance_dir.mkdir(parents=True, exist_ok=True)
+
+    info_file = instance_dir / "info"
+    info_file.write_text(
+        f"[Application]\nname={xdp_app_info.app_id}\nruntime=org.freedesktop.Platform/x86_64/23.08\n"
+    )
+
+    yield
+
+    info_file.unlink()
+
+
+@contextmanager
+def acquire_instance_running_lock(xdp_app_info):
+    """Necessary in order to get flatpak_instance_is_running to return true"""
+    import fcntl
+
+    instance_dir = get_instance_dir(xdp_app_info)
+
+    instance_dir.mkdir(parents=True, exist_ok=True)
+
+    ref_file = instance_dir / ".ref"
+    ref_file.touch()
+
+    with open(instance_dir / ".ref", "r") as ref:
+        fcntl.lockf(ref, fcntl.LOCK_SH)
+        yield
+
+    ref_file.unlink()
 
 
 class TestBackground:
@@ -389,3 +429,31 @@ class TestBackground:
 
         assert not response.results["background"]
         assert not response.results["autostart"]
+
+    def test_set_state(self, portals, dbus_con, xdp_app_info):
+        if isinstance(xdp_app_info, (xdp.AppInfoHost, xdp.AppInfoSnap)):
+            pytest.skip("Host and Snap applications cannot set background state")
+
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+
+        # Create info file and lock to get update_background_monitor_properties
+        # happy
+        with (
+            create_instance_info_file(xdp_app_info),
+            acquire_instance_running_lock(xdp_app_info),
+        ):
+            status_string = "Number crunching"
+
+            background_intf.SetStatus({"message": status_string})
+
+            monitor = dbus_con.get_object(
+                "org.freedesktop.background.Monitor",
+                "/org/freedesktop/background/monitor",
+            )
+            props = dbus.Interface(monitor, "org.freedesktop.DBus.Properties")
+            apps = props.Get("org.freedesktop.background.Monitor", "BackgroundApps")
+
+            assert len(apps) == 1
+            assert apps[0]["app_id"] == xdp_app_info.app_id
+            assert apps[0]["instance"] == xdp_app_info.instance_id
+            assert apps[0]["message"] == status_string
