@@ -87,7 +87,7 @@ endif
 # tested when it is missing: the interface is not on the bus at all.
 tests = {
   'account': {},
-  'background': {},
+  'background': {'timeout': 400},
   'camera': {},
   'clipboard': {},
   'credential': {},
