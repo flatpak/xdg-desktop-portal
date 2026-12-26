@@ -48,6 +48,14 @@
 
           Whether to select for folders instead of files. Default is to select files.
 
+        * ``neighboring_files`` (``b``)
+
+          This option should be ignored if ``directory`` is set to true.
+
+          This will allow to select a file, similarly to if ``directory`` were
+          set to false, and export the entire folder that file is in to the
+          application.
+
         * ``filters`` (``a(sa(us))``)
 
           A list of serialized file filters.

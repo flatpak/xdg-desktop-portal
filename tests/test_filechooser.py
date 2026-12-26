@@ -39,7 +39,7 @@ def required_templates():
 
 class TestFilechooser:
     def test_version(self, portals, dbus_con):
-        xdp.check_version(dbus_con, "FileChooser", 4)
+        xdp.check_version(dbus_con, "FileChooser", 5)
 
     def test_open_file_basic(self, portals, dbus_con, xdp_app_info):
         app_id = xdp_app_info.app_id
