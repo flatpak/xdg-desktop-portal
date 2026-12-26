@@ -69,8 +69,12 @@ send_response_in_thread_func (GTask        *task,
   g_autoptr(GVariant) choices = NULL;
   g_autoptr(GVariant) current_filter = NULL;
   g_autoptr(GVariant) writable = NULL;
+  gboolean neighboring_files;
 
   REQUEST_AUTOLOCK (request);
+
+  neighboring_files =
+    GPOINTER_TO_INT (g_object_get_data (G_OBJECT (request), "neighboring_files")) == TRUE;
 
   if (GPOINTER_TO_INT (g_object_get_data (G_OBJECT (request), "for-save")) == TRUE)
     flags |= XDP_DOCUMENT_FLAG_FOR_SAVE;
@@ -113,6 +117,34 @@ send_response_in_thread_func (GTask        *task,
 
           if (xdp_app_info_is_host (request->app_info))
             ruri = g_strdup (uris[i]);
+          else if (neighboring_files &&
+                   GPOINTER_TO_INT (g_object_get_data (G_OBJECT (request), "directory")) != TRUE)
+            {
+              g_autoptr(GFile) selected_file = g_file_new_for_uri (uris[i]);
+              g_autofree char *path = g_file_get_path (selected_file);
+
+              if (path)
+                {
+                  g_autofree char *dirname = g_path_get_dirname (path);
+                  g_autofree char *basename = g_path_get_basename (path);
+                  g_autoptr(GFile) directory = g_file_new_for_path (dirname);
+                  g_autofree char *directory_uri = g_file_get_uri (directory);
+                  g_autofree char *directory_ruri = NULL;
+
+                  directory_ruri = xdp_register_document_sync (directory_uri,
+                                                               xdp_app_info_get_id (request->app_info),
+                                                               xdp_app_info_get_gappinfo (request->app_info),
+                                                               flags | XDP_DOCUMENT_FLAG_DIRECTORY,
+                                                               &error);
+                  if (directory_ruri)
+                    {
+                      g_autoptr(GFile) exported_directory = g_file_new_for_uri (directory_ruri);
+                      g_autoptr(GFile) exported_file = g_file_get_child (exported_directory, basename);
+
+                      ruri = g_file_get_uri (exported_file);
+                    }
+                }
+            }
           else
             ruri = xdp_register_document_sync (uris[i],
                                                xdp_app_info_get_id (request->app_info),
@@ -122,7 +154,8 @@ send_response_in_thread_func (GTask        *task,
 
           if (ruri == NULL)
             {
-              g_warning ("Failed to register %s: %s", uris[i], error->message);
+              g_warning ("Failed to register %s: %s", uris[i],
+                         error ? error->message : "Unknown error");
               continue;
             }
           g_debug ("convert uri %s -> %s\n", uris[i], ruri);
@@ -480,6 +513,7 @@ static XdpOptionKey open_file_options[] = {
   { "modal", G_VARIANT_TYPE_BOOLEAN, NULL },
   { "multiple", G_VARIANT_TYPE_BOOLEAN, NULL },
   { "directory", G_VARIANT_TYPE_BOOLEAN, NULL },
+  { "neighboring_files", G_VARIANT_TYPE_BOOLEAN, NULL },
   { "filters", (const GVariantType *)"a(sa(us))", validate_filters },
   { "current_filter", (const GVariantType *)"(sa(us))", validate_current_filter },
   { "choices", (const GVariantType *)"a(ssa(ss)s)", validate_choices },
@@ -501,6 +535,7 @@ handle_open_file (XdpDbusFileChooser *object,
   g_auto(GVariantBuilder) options =
     G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
   g_autoptr(GVariant) dir_option = NULL;
+  g_autoptr(GVariant) neighboring_files_option = NULL;
 
   g_debug ("Handling OpenFile");
 
@@ -539,8 +574,14 @@ handle_open_file (XdpDbusFileChooser *object,
   dir_option = g_variant_lookup_value (arg_options,
                                        "directory",
                                        G_VARIANT_TYPE_BOOLEAN);
+  neighboring_files_option = g_variant_lookup_value (arg_options,
+                                                     "neighboring_files",
+                                                     G_VARIANT_TYPE_BOOLEAN);
+
   if (dir_option && g_variant_get_boolean (dir_option))
     g_object_set_data (G_OBJECT (request), "directory", GINT_TO_POINTER (TRUE));
+  else if (neighboring_files_option && g_variant_get_boolean (neighboring_files_option))
+    g_object_set_data (G_OBJECT (request), "neighboring_files", GINT_TO_POINTER (TRUE));
 
   xdp_request_set_impl_request (request, impl_request);
   xdp_request_export (request, g_dbus_method_invocation_get_connection (invocation));
@@ -871,7 +912,7 @@ file_chooser_new (XdpDbusImplFileChooser *impl,
 
   g_dbus_proxy_set_default_timeout (G_DBUS_PROXY (file_chooser->impl), G_MAXINT);
 
-  xdp_dbus_file_chooser_set_version (XDP_DBUS_FILE_CHOOSER (file_chooser), 4);
+  xdp_dbus_file_chooser_set_version (XDP_DBUS_FILE_CHOOSER (file_chooser), 5);
 
   return file_chooser;
 }

@@ -21,7 +21,7 @@
       portal<org.freedesktop.portal.Documents>` by this portal stay
       accessible across sessions.
 
-      This documentation describes version 4 of this interface.
+      This documentation describes version 5 of this interface.
 
       Entitlements
       ~~~~~~~~~~~~
@@ -67,6 +67,16 @@
         Whether to select for folders instead of files. Default is to select files.
 
         This option was added in version 3.
+
+      * ``neighboring_files`` (``b``)
+
+        This option is ignored if ``directory`` is set to true.
+
+        This will allow to select a file, similarly to if ``directory`` were
+        set to false, and export the entire folder that file is in to the
+        application.
+
+        This option was added in version 5.
 
       * ``filters`` (``a(sa(us))``)
 
