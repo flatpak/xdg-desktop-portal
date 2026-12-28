@@ -288,7 +288,7 @@ handle_call_thread (GTask        *task,
       n_pids = call->n_ids;
 
       for (guint i = 0; i < n_pids; i++)
-        pids[0] = (pid_t) call->ids[i];
+        pids[i] = (pid_t) call->ids[i];
 
       if (!xdp_app_info_get_pidns (call->app_info, &pidns_id, &error))
         {
