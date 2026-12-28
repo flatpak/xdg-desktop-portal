@@ -711,6 +711,31 @@ open_flatpak_info (int      pid,
   return g_steal_fd (&info_fd);
 }
 
+static char *
+get_app_id (GKeyFile  *metadata,
+            GError   **error)
+{
+  g_autofree char *id = NULL;
+  const char *group;
+
+  group = FLATPAK_METADATA_GROUP_APPLICATION;
+  if (g_key_file_has_group (metadata, FLATPAK_METADATA_GROUP_RUNTIME))
+    group = FLATPAK_METADATA_GROUP_RUNTIME;
+
+  id = g_key_file_get_string (metadata, group, FLATPAK_METADATA_KEY_NAME, error);
+  if (id == NULL)
+    return NULL;
+
+  if (!xdp_is_valid_app_id (id))
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                   "Invalid app ID '%s' in .flatpak-info", id);
+      return NULL;
+    }
+
+  return g_steal_pointer (&id);
+}
+
 static XdpAppInfo *
 xdp_app_info_flatpak_new_testing (const char  *sender,
                                   GError     **error)
@@ -719,7 +744,6 @@ xdp_app_info_flatpak_new_testing (const char  *sender,
   const char *metadata_path;
   g_autoptr(GKeyFile) metadata = NULL;
   gboolean result;
-  const char *group;
   g_autofree char *id = NULL;
   g_autofree char *instance = NULL;
   g_auto(GStrv) shared = NULL;
@@ -735,15 +759,9 @@ xdp_app_info_flatpak_new_testing (const char  *sender,
                                       G_KEY_FILE_NONE, NULL);
   g_assert (result == TRUE);
 
-  group = FLATPAK_METADATA_GROUP_APPLICATION;
-  if (g_key_file_has_group (metadata, FLATPAK_METADATA_GROUP_RUNTIME))
-    group = FLATPAK_METADATA_GROUP_RUNTIME;
-
-  id = g_key_file_get_string (metadata,
-                              group,
-                              FLATPAK_METADATA_KEY_NAME,
-                              error);
-  g_assert (id != NULL && xdp_is_valid_app_id (id));
+  id = get_app_id (metadata, error);
+  if (id == NULL)
+    return NULL;
 
   instance = g_key_file_get_string (metadata,
                                     FLATPAK_METADATA_GROUP_INSTANCE,
@@ -807,7 +825,6 @@ xdp_app_info_flatpak_new (const char  *sender,
   g_autoptr(GError) local_error = NULL;
   g_autoptr(GMappedFile) mapped = NULL;
   g_autoptr(GKeyFile) metadata = NULL;
-  const char *group;
   g_autofree char *id = NULL;
   g_autofree char *instance = NULL;
   g_auto(GStrv) shared = NULL;
@@ -862,15 +879,8 @@ xdp_app_info_flatpak_new (const char  *sender,
       return NULL;
     }
 
-  group = FLATPAK_METADATA_GROUP_APPLICATION;
-  if (g_key_file_has_group (metadata, FLATPAK_METADATA_GROUP_RUNTIME))
-    group = FLATPAK_METADATA_GROUP_RUNTIME;
-
-  id = g_key_file_get_string (metadata,
-                              group,
-                              FLATPAK_METADATA_KEY_NAME,
-                              error);
-  if (id == NULL || !xdp_is_valid_app_id (id))
+  id = get_app_id (metadata, error);
+  if (id == NULL)
     return NULL;
 
   instance = g_key_file_get_string (metadata,
