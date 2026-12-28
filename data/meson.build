@@ -87,6 +87,7 @@ background_monitor_sources = files(
 
 portal_experimental_handler_sources = files(
   'org.freedesktop.handler.portal.experimental.Credential.xml',
+  'org.freedesktop.handler.portal.experimental.Request.xml',
 )
 
 install_data(

@@ -151,6 +151,66 @@ validate_top_origin (const char  *key,
   return TRUE;
 }
 
+static GVariant *
+add_request_handle (GVariant      *options,
+                    XdpRequestDex *request)
+{
+  g_autoptr (GVariantDict) dict = g_variant_dict_new (options);
+
+  g_variant_dict_insert (dict, "request_handle", "o",
+                         xdp_request_dex_get_object_path (request));
+  return g_variant_dict_end (dict);
+}
+
+static DexFuture *
+close_handler_request (DexFuture *completed,
+                       gpointer   user_data)
+{
+  return xdp_dbus_handler_request_call_close_future (XDP_DBUS_HANDLER_REQUEST (user_data));
+}
+
+/* The handler might not have exported its request yet. */
+static DexFuture *
+retry_close_handler_request (DexFuture *completed,
+                             gpointer   user_data)
+{
+  return dex_future_catch (dex_timeout_new_msec (200),
+                           close_handler_request,
+                           g_object_ref (user_data), g_object_unref);
+}
+
+static DexFuture *
+start_close_handler_request (DexFuture *completed,
+                             gpointer   user_data)
+{
+  return dex_future_catch_loop (close_handler_request (NULL, user_data),
+                                retry_close_handler_request,
+                                g_object_ref (user_data), g_object_unref);
+}
+
+/* Closes the handler's request once the app closes its own request or
+ * disconnects, until the returned future is released. */
+static DexFuture *
+forward_close (XdpCredential  *credential,
+               XdpRequestDex  *request,
+               GError        **error)
+{
+  XdpDbusHandlerRequest *handler_request;
+
+  handler_request = dex_await_object (xdp_dbus_handler_request_proxy_new_future (
+                                        g_dbus_proxy_get_connection (G_DBUS_PROXY (credential->handler)),
+                                        G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
+                                        CREDENTIALSD_HANDLER_DBUS_NAME,
+                                        xdp_request_dex_get_object_path (request)),
+                                      error);
+  if (!handler_request)
+    return NULL;
+
+  return dex_future_then (xdp_request_dex_closed (request),
+                          start_close_handler_request,
+                          handler_request, g_object_unref);
+}
+
 static XdpOptionKey create_credential_options[] = {
   { "activation_token", G_VARIANT_TYPE_STRING, NULL },
   { "handle_token", G_VARIANT_TYPE_STRING, NULL },
@@ -183,6 +243,7 @@ handle_create_credential (XdpDbusCredential *object,
   XdpCredential *credential = XDP_CREDENTIAL (object);
   g_autoptr (XdpDbusHandlerCredentialCreateCredentialResult) result = NULL;
   g_autoptr (XdpRequestDex) request = NULL;
+  g_autoptr (DexFuture) closer = NULL;
   g_autoptr (GVariant) options = NULL;
   g_autoptr (GError) error = NULL;
   XdpAppInfo *app_info = xdp_invocation_get_app_info (invocation);
@@ -217,11 +278,19 @@ handle_create_credential (XdpDbusCredential *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
+  closer = forward_close (credential, request, &error);
+  if (!closer)
+    {
+      g_dbus_method_invocation_return_gerror (g_steal_pointer (&invocation), error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
+
   xdp_dbus_credential_complete_create_credential (object, invocation,
                                                                xdp_request_dex_get_object_path (request));
 
   result = dex_await_boxed (xdp_dbus_handler_credential_call_create_credential_future (
-                                credential->handler, arg_parent_window, arg_origin, arg_type, options, app_id),
+                                credential->handler, arg_parent_window, arg_origin, arg_type,
+                                add_request_handle (options, request), app_id),
                             &error);
 
   if (result)
@@ -269,6 +338,7 @@ handle_get_credential (XdpDbusCredential *object,
   XdpCredential *credential = XDP_CREDENTIAL (object);
   g_autoptr (XdpDbusHandlerCredentialGetCredentialResult) result = NULL;
   g_autoptr (XdpRequestDex) request = NULL;
+  g_autoptr (DexFuture) closer = NULL;
   g_autoptr (GVariant) options = NULL;
   g_autoptr (GError) error = NULL;
   XdpAppInfo *app_info = xdp_invocation_get_app_info (invocation);
@@ -303,11 +373,19 @@ handle_get_credential (XdpDbusCredential *object,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
+  closer = forward_close (credential, request, &error);
+  if (!closer)
+    {
+      g_dbus_method_invocation_return_gerror (g_steal_pointer (&invocation), error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
+    }
+
   xdp_dbus_credential_complete_get_credential (object, invocation,
                                                             xdp_request_dex_get_object_path (request));
 
   result = dex_await_boxed (xdp_dbus_handler_credential_call_get_credential_future (
-                                credential->handler, arg_parent_window, arg_origin, options, app_id),
+                                credential->handler, arg_parent_window, arg_origin,
+                                add_request_handle (options, request), app_id),
                             &error);
 
   if (result)

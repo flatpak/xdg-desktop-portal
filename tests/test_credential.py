@@ -3,6 +3,8 @@
 #
 # This file is formatted with Python Black
 
+import os
+
 import dbus
 import pytest
 
@@ -69,15 +71,19 @@ org.freedesktop.impl.portal.experimental.Credential=credential;
     }
 
 
-def call_credential(dbus_con, method, options, origin=ORIGIN):
+def new_request(dbus_con):
     credential_intf = xdp.get_iface(
         dbus_con, "org.freedesktop.portal.experimental.Credential"
     )
-    request = xdp.Request(dbus_con, credential_intf)
+    return xdp.Request(dbus_con, credential_intf)
+
+
+def call_credential(dbus_con, method, options, origin=ORIGIN, request=None, **handlers):
+    request = request or new_request(dbus_con)
     args = {"parent_window": "", "origin": origin}
     if method == "CreateCredential":
         args["type"] = "publicKey"
-    return request.call(method, **args, options=options)
+    return request.call(method, **args, options=options, **handlers)
 
 
 def last_handler_options(dbus_con, method):
@@ -175,3 +181,53 @@ class TestCredential:
 
         mock_intf = xdp.get_mock_iface(dbus_con, HANDLER_BUS_NAME)
         assert not mock_intf.GetMethodCalls(method)
+
+    @pytest.mark.parametrize(
+        "template_params",
+        (
+            {"credential": {"expect-close": True}},
+            {"credential": {"expect-close": True, "request-export-delay": 1000}},
+        ),
+    )
+    def test_close(self, portals, dbus_con, method):
+        """closing the request closes the handler's request"""
+
+        request = new_request(dbus_con)
+        call_credential(
+            dbus_con,
+            method,
+            {"public_key": public_key_options(method)},
+            request=request,
+            # The request can only be closed once it is exported
+            reply_handler=lambda handle: request.schedule_close(),
+        )
+
+        # Only true if the handler's request was closed too
+        assert request.closed
+
+    @pytest.mark.parametrize(
+        "template_params", ({"credential": {"expect-close": True}},)
+    )
+    def test_disconnect(self, portals, dbus_con, method):
+        """a disconnecting app closes the handler's request"""
+
+        closed_handles: list[str] = []
+        dbus_con.add_signal_receiver(
+            closed_handles.append,
+            "RequestClosed",
+            dbus_interface="org.freedesktop.impl.portal.Mock",
+        )
+
+        app_con = dbus.bus.BusConnection(os.environ["DBUS_SESSION_BUS_ADDRESS"])
+        credential_intf = xdp.get_iface(
+            app_con, "org.freedesktop.portal.experimental.Credential"
+        )
+        args = ["", ORIGIN]
+        if method == "CreateCredential":
+            args.append("publicKey")
+        handle = getattr(credential_intf, method)(
+            *args, {"public_key": public_key_options(method)}
+        )
+        app_con.close()
+
+        xdp.wait_for(lambda: handle in closed_handles)

@@ -24,6 +24,8 @@ gboolean xdp_request_dex_export (XdpRequestDex  *request,
 
 void xdp_request_dex_close (XdpRequestDex *request);
 
+DexFuture * xdp_request_dex_closed (XdpRequestDex *request);
+
 void xdp_request_dex_emit_response (XdpRequestDex                *request,
                                     XdgDesktopPortalResponseEnum  response,
                                     GVariant                     *results);

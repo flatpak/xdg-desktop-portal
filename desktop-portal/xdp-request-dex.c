@@ -119,6 +119,19 @@ xdp_request_dex_close (XdpRequestDex *request)
     dex_promise_resolve_boolean (request->close_promise, TRUE);
 }
 
+/**
+ * xdp_request_dex_closed:
+ * @request: a request
+ *
+ * Returns: (transfer full): a future that resolves once the request is closed,
+ *   e.g. because the app closed it or disconnected.
+ */
+DexFuture *
+xdp_request_dex_closed (XdpRequestDex *request)
+{
+  return DEX_FUTURE (dex_ref (request->close_promise));
+}
+
 static gboolean
 xdp_request_dex_handle_close (XdpDbusRequest        *object,
                               GDBusMethodInvocation *invocation)
