@@ -59,6 +59,7 @@ class ImplRequest:
         cb_error: Callable,
         request_version: int = 2,
         export_delay: int = 0,
+        interface: str = "org.freedesktop.impl.portal.Request",
     ):
         self.mock = mock
         bus = mock.connection
@@ -70,6 +71,7 @@ class ImplRequest:
         self.cb_error = cb_error
         self.request_version = request_version
         self.export_delay = export_delay
+        self.interface = interface
 
     def respond(
         self,
@@ -207,7 +209,7 @@ class ImplRequest:
 
         self.mock.AddObject(
             path=self.handle,
-            interface="org.freedesktop.impl.portal.Request",
+            interface=self.interface,
             properties=properties,
             methods=[
                 (
@@ -222,7 +224,7 @@ class ImplRequest:
         if self.request_version >= 2:
             request_obj = dbusmock.get_object(self.handle)
             request_obj.EmitSignal(
-                interface="org.freedesktop.impl.portal.Request",
+                interface=self.interface,
                 name="Created",
                 signature="",
                 sigargs=(),
