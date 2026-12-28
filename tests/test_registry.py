@@ -171,3 +171,25 @@ class TestRegistry:
         with pytest.raises(dbus.exceptions.DBusException) as exc_info:
             registry_intf.Register(expected_app_id, {})
         exc_info.match(".*Connection already associated with an application ID.*")
+
+
+class TestInvalidFlatpakAppId:
+    """A flatpak whose metadata name is not a valid app ID is refused."""
+
+    @pytest.fixture
+    def xdp_app_info(self) -> xdp.AppInfo:
+        # A dash is only allowed in the last element of an app ID
+        return xdp.AppInfoFlatpak(app_id="org.example-app.Test")
+
+    def test_portal_call_is_refused(self, portals, dbus_con):
+        settings_intf = xdp.get_portal_iface(dbus_con, "Settings")
+
+        # The second call shows that the portal survived the first one
+        for _ in range(2):
+            with pytest.raises(dbus.exceptions.DBusException) as exc_info:
+                settings_intf.ReadAll([])
+            assert (
+                exc_info.value.get_dbus_name()
+                == "org.freedesktop.DBus.Error.AccessDenied"
+            )
+            assert "Invalid app ID" in str(exc_info.value)
